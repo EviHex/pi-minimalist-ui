@@ -113,24 +113,38 @@ export type RunSummary = {
   running: Count[];
 };
 
-export type SegmentStatus = "done" | "failure" | "pending";
-
 /**
  * One clickable segment of a turn's one-line activity summary, e.g.
- * `think 20s`, `read ×2`, `bash ×2`. Counts and duration are pre-computed
- * strings so painting stays purely presentational.
+ * `think 20s`, `read ×2`, `bash ×2`, `text ×1`.
+ *
+ * Timing is kept as raw milliseconds + the start timestamp of any still-running
+ * thinking run; `Painter.segmentSummary(segments, now)` computes the displayed
+ * elapsed time AT PAINT TIME, so a live streaming thought keeps counting even
+ * though the fold views are cached.
  */
 export type Segment = {
-  /** Stable id inside the cycle: "think", or the tool's summary name. */
+  /** Stable id inside the cycle: "think", "prose", or `tool:${name}`. */
   key: string;
-  kind: "thinking" | "tool";
+  kind: "thinking" | "tool" | "prose";
   label: string;
   count: number;
-  status: SegmentStatus;
-  /** Pre-formatted elapsed thinking time, when known (live streaming only). */
-  duration?: string;
+  failed: boolean;
+  pending: boolean;
+  /** Completed thinking time (sum of finished runs), when any is known. */
+  durationMs?: number;
+  /** Start timestamp of a still-running thinking run, so paint time can add it. */
+  activeSince?: number;
   expanded: boolean;
 };
+
+/** Compact elapsed time: 3s, 2m 7s, 1h 4m. */
+export function formatDuration(milliseconds: number): string {
+  const totalSeconds = Math.floor(milliseconds / 1000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  if (minutes < 60) return `${minutes}m ${totalSeconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
 
 /**
  * Paints rows for one theme and one settings object.
@@ -225,7 +239,7 @@ export class Painter {
    * something: `•` running, `✗` failed, `▾` expanded; a done, collapsed segment
    * is just `name ×N`.
    */
-  segmentSummary(segments: Segment[]): Row {
+  segmentSummary(segments: Segment[], now = Date.now()): Row {
     const tokens = this.config.tokens();
     const glyphs = this.config.glyphs();
     const pieces: string[] = [];
@@ -238,26 +252,36 @@ export class Painter {
 
     segments.forEach((segment, index) => {
       if (index > 0) push(this.theme.fg(tokens.details, " · "), " · ");
-      const failed = segment.status === "failure";
-      const token: ThemeColor =
-        failed ? tokens.error : segment.kind === "thinking" ? tokens.thinking : tokens.label;
+      const token: ThemeColor = segment.failed
+        ? tokens.error
+        : segment.kind === "thinking"
+          ? tokens.thinking
+          : segment.kind === "prose"
+            ? tokens.details
+            : tokens.label;
       const start = column;
 
       const meta: string[] = [];
+      let duration: string | undefined;
+      if (segment.kind === "thinking") {
+        if (segment.durationMs !== undefined || segment.activeSince !== undefined) {
+          const ms =
+            (segment.durationMs ?? 0) +
+            (segment.activeSince !== undefined ? Math.max(0, now - segment.activeSince) : 0);
+          duration = ms < 1000 ? "<1s" : formatDuration(ms);
+        }
+      }
       if (segment.kind === "thinking") {
         if (segment.count > 1) meta.push(`${glyphs.count}${segment.count}`);
-        if (segment.duration) meta.push(segment.duration);
+        if (duration) meta.push(duration);
       } else {
         meta.push(`${glyphs.count}${segment.count}`);
       }
 
-      const glyph = segment.expanded
-        ? OPEN_MARKER[this.config.get("glyphStyle")]
-        : failed
-          ? glyphs.failed
-          : segment.status === "pending"
-            ? glyphs.running
-            : "";
+      // Status glyphs win over the expanded marker so a failed/running segment
+      // keeps that information while open (open rows below make expansion obvious).
+      const statusGlyphs = `${segment.failed ? glyphs.failed : ""}${segment.pending ? glyphs.running : ""}`;
+      const glyph = statusGlyphs || (segment.expanded ? OPEN_MARKER[this.config.get("glyphStyle")] : "");
       if (glyph) push(`${this.theme.fg(token, glyph)} `, `${glyph} `);
       push(this.theme.fg(token, segment.label), segment.label);
       if (meta.length > 0) {

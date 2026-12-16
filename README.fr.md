@@ -53,7 +53,7 @@ La ligne **Preset** en haut de `/minimalist` règle cinq options à la fois : **
 | `off` | Les cartes d'outils natives de Pi. |
 | `lite` | Des lignes d'outils d'une ligne, chaque appel sur sa propre ligne. |
 | `full` | `lite`, plus les appels consécutifs regroupés et les lignes de réflexion compactes. |
-| `max` | `full`, plus la seule réponse finale (`Worked for …`). |
+| `max` | `full`, plus la seule réponse finale (`Worked for …`, ou un résumé segmenté avec `activitySummary: "segments"`). |
 | `custom` | Vos propres valeurs pour ces cinq options. |
 
 <img src="docs/presets.png" width="600" alt="L'écran de choix du préréglage">
@@ -61,6 +61,31 @@ La ligne **Preset** en haut de `/minimalist` règle cinq options à la fois : **
 Un préréglage n'écrase jamais vos réglages. Tant que `off`, `lite`, `full` ou `max` est sélectionné, seules ces cinq lignes sont grisées et affichent les valeurs du préréglage ; appuyer sur Entrée dessus ne fait rien. Toutes les autres options (les réglages d'apparence, Expand ongoing tool call, etc.) restent à vous et restent modifiables, tant que le réglage au-dessus est activé (un préréglage qui désactive une ligne masque aussi les réglages en dessous). Vos propres valeurs sont conservées et reviennent quand vous choisissez `custom`. La première fois que vous choisissez `custom`, il part de `lite`.
 
 **Mise à jour :** si vos réglages contiennent déjà un bloc `minimalist`, vous restez sur `custom` et gardez vos valeurs. Une seule règle est nouvelle : un réglage placé sous un réglage désactivé est ignoré, par exemple **Show only the final reply** quand **Merge consecutive rows into one** est désactivé. Seul un utilisateur sans aucun réglage `minimalist` démarre sur `full`, ce qui rend les lignes de réflexion compactes. Pour choisir un autre aspect, changez **Preset**.
+
+
+### Résumé segmenté par tour
+
+Avec **Show only the final reply** activé (`foldIntermediateActivity`, ou simplement le préréglage `max`), définir `activitySummary` sur `"segments"` replie tout un tour en UNE ligne dont chaque type de travail est un segment cliquable :
+
+```text
+ ▌ think 20s · read ×2 · text ×1 · bash ×2
+```
+
+Activation :
+
+```json
+"minimalist": { "preset": "max", "activitySummary": "segments" }
+```
+
+La valeur par défaut reste `elapsed time` : `segments` est optionnel. Sans **Show only the final reply**, il n'y a rien à replier, et une ligne visible (carte d'outil exclue, message utilisateur) coupe le tour pour que le résumé ne saute jamais par-dessus.
+
+- **Cliquer sur un segment** (`read ×2`) développe UNIQUEMENT ces lignes sous le résumé, dans l'ordre d'origine et avant la réponse finale. Un second clic les replie. Les lignes développées restent cliquables pour afficher leur sortie complète.
+- Les appels d'outils sont regroupés par nom (`read ×2`), les réflexions en `think`, et les notes intermédiaires de l'assistant en `text ×N`, développable de la même façon.
+- `think` affiche le temps de réflexion du tour (somme des runs), compté en direct pendant le streaming. L'historique rejoué n'a pas de chronométrage : il affiche `think`, ou `think ×N` pour plusieurs runs.
+- Les symboles d'état n'apparaissent que s'ils ont un sens : `•` en cours, `✗` échec (les deux si le groupe contient des échecs et des appels en cours), `▾` développé. Un segment outil/texte replié s'affiche `nom ×N` ; un `think` replié affiche sa durée ou `think`.
+- Une ligne développée directement (Ctrl+O) ou maintenue ouverte par **Expand ongoing tool call** s'affiche sous le résumé à sa position normale ; le résumé reste en premier.
+- La réponse finale n'est jamais repliée.
+
 
 ### Commandes courantes
 

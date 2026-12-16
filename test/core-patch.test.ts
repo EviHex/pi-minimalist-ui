@@ -1219,6 +1219,35 @@ describe("runtime core patches against real Pi components", { skip: PI_ROOT ? fa
       assert.deepEqual(chat.lines(), folded);
     });
 
+    it("folds an intermediate assistant note into a clickable text segment", async () => {
+      const { components, markdownTheme, newAssistant, newTool, builtIn } = await loadPi();
+      install(components, { preset: "max", activitySummary: "segments" }, "tool", "assistant", "user");
+      const user = new components.UserMessageComponent("Read a.txt", markdownTheme);
+      const planning = newAssistant(
+        assistantMessage([{ type: "text", text: "let me check that file" }, { type: "toolCall" }], "toolUse"),
+      );
+      const row = newTool("read", "r1", { path: "a.ts" }, builtIn("read"));
+      row.updateResult({ content: [{ type: "text", text: "out" }], details: {} });
+      const final = newAssistant(assistantMessage([{ type: "text", text: "final answer" }], "stop"));
+      const chat = segmentChat(user, planning, row, final);
+
+      const folded = chat.lines();
+      const text = folded.join("\n");
+      assert.match(text, /text ×1 · read ×1/, text);
+      assert.ok(!text.includes("let me check that file"), "the note is folded away");
+      const y = folded.findIndex((line: string) => line.includes("text ×1"));
+      // Content starts after the 3-column gutter; click inside `text ×1`.
+      assert.equal(chat.click(4, y)?.handled, true);
+      const opened = chat.lines().join("\n");
+      assert.ok(opened.includes("let me check that file"), opened);
+      assert.ok(opened.includes("final answer"), opened);
+      assert.ok(!opened.includes("a.ts"), "the read row stays folded");
+
+      const openY = chat.lines().findIndex((line: string) => line.includes("text ×1"));
+      assert.equal(chat.click(4, openY)?.handled, true);
+      assert.ok(!chat.lines().join("\n").includes("let me check that file"));
+    });
+
     it("swallows a click on the summary line outside a segment", async () => {
       const { chat } = await turn();
       const folded = chat.lines();

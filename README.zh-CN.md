@@ -53,7 +53,7 @@ pi install npm:pi-minimalist
 | `off` | Pi 原生的工具卡片。 |
 | `lite` | 单行工具行,每次调用各占一行。 |
 | `full` | `lite` 加上合并连续调用和紧凑思考行。 |
-| `max` | `full` 加上只显示最终回复(`Worked for …`)。 |
+| `max` | `full` 加上只显示最终回复(`Worked for …`,配合 `activitySummary: "segments"` 时为分段摘要)。 |
 | `custom` | 这五个选项使用你自己的值。 |
 
 <img src="docs/presets.png" width="600" alt="预设选择界面">
@@ -64,22 +64,26 @@ pi install npm:pi-minimalist
 
 ### 分段摘要(segments)
 
-**Show only the final reply** 可以把一整轮折叠成一行,按工作类型分段,每段都可点击:
+开启 **Show only the final reply**(`foldIntermediateActivity`,或直接使用 `max` 预设)后,把 `activitySummary` 设为 `"segments"`,会把一整轮折叠成一行,按工作类型分段,每段都可点击:
 
 ```text
- ▌ think 20s · read ×2 · bash ×2
+ ▌ think 20s · read ×2 · text ×1 · bash ×2
 ```
 
-把 `activitySummary` 设为 `"segments"` 即可开启(默认仍是 `elapsed time`):
+开启方式:
 
 ```json
 "minimalist": { "preset": "max", "activitySummary": "segments" }
 ```
 
-- **点击某个分段**(如 `read ×2`)只展开该分段的调用行,按原始顺序显示在摘要下方、最终回复上方;再点一次收起。展开后的行仍可继续点击查看该行完整输出。
-- `think` 显示本轮思考耗时(多个 thinking run 求和)。耗时在流式输出时测量;重放的历史会话没有计时,只显示 `think`。
-- 只有需要表达状态时才出现符号:`•` 运行中、`✗` 失败、`▾` 已展开;已完成且折叠的分段就是 `name ×N`。
-- 最终回复永远不会被折叠;摘要也不会跳过可见内容(例如被排除的工具卡片)或用户消息。
+默认仍是 `elapsed time`,`segments` 需要手动开启。如果没有开启 **Show only the final reply**,就没有可折叠的内容;被排除的工具卡片或用户消息等可见行会切断本轮,摘要不会跳过它们。
+
+- **点击某个分段**(如 `read ×2`)只展开该分段的行,按原始顺序显示在摘要下方、最终回复上方;再点一次收起。展开后的行仍可继续点击查看该行完整输出。
+- 工具按工具名分组(`read ×2`),思考合并为 `think`,中间回复说明合并为 `text ×N`,同样可点击展开。
+- `think` 显示本轮思考耗时(多个 thinking run 求和),思考流式输出时会实时累加。重放的历史会话没有计时,只显示 `think`;多个 thinking run 时显示 `think ×N`。
+- 只有需要表达状态时才出现符号:`•` 运行中、`✗` 失败(同一分组里既有失败又有运行时两个符号都会显示)、`▾` 已展开。折叠的工具/文本分段是 `name ×N`;折叠的 `think` 显示耗时或裸 `think`。
+- 用户直接展开的行(Ctrl+O)或通过 **Expand ongoing tool call** 保持展开的运行中工具,会按原位置显示在摘要下方;摘要本身固定在行首。
+- 最终回复永远不会被折叠。
 
 ### 日常操作
 

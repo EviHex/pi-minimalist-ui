@@ -51,7 +51,7 @@ The **Preset** row at the top of `/minimalist` sets five options at once: **Shri
 | `off` | Pi's native tool cards. |
 | `lite` | One-line tool rows, each call on its own line. |
 | `full` | `lite` plus combined consecutive calls and compact thinking rows. |
-| `max` | `full` plus only the final reply (`Worked for …`). |
+| `max` | `full` plus only the final reply (`Worked for …`, or a segmented summary with `activitySummary: "segments"`). |
 | `custom` | Your own values for those five options. |
 
 <img src="docs/presets.png" width="600" alt="The preset picker">
@@ -62,22 +62,26 @@ A preset never overwrites your settings. While `off`, `lite`, `full` or `max` is
 
 ### Segmented turn summary
 
-**Show only the final reply** can collapse a whole turn into ONE line with a clickable segment per kind of work:
+With **Show only the final reply** turned on (`foldIntermediateActivity`, or simply the `max` preset), setting `activitySummary` to `"segments"` collapses a whole turn into ONE line with a clickable segment per kind of work:
 
 ```text
- ▌ think 20s · read ×2 · bash ×2
+ ▌ think 20s · read ×2 · text ×1 · bash ×2
 ```
 
-Set `activitySummary` to `"segments"` to opt in (the default stays `elapsed time`):
+Opt in with:
 
 ```json
 "minimalist": { "preset": "max", "activitySummary": "segments" }
 ```
 
+The default stays `elapsed time`; `segments` is opt-in. Without **Show only the final reply** there is nothing to fold a turn into, and a visible row (an excluded tool card, a user message) splits the turn so the summary never jumps over it.
+
 - **Click a segment** (`read ×2`) to expand ONLY those rows below the summary, in transcript order, still above the final reply. Click it again to fold them back. Clicking an expanded row still shows that row's full output.
-- `think` shows the elapsed thinking time of the turn (summed over thinking runs). It is measured while streaming; replayed history has no timing and shows `think` alone.
-- Status glyphs appear only when they mean something: `•` running, `✗` failed, `▾` expanded. A finished, collapsed segment is just `name ×N`.
-- The final reply is never folded; a summary never jumps over a visible row (for example an excluded tool card) or a user message.
+- Tool calls group by tool name (`read ×2`), thinking runs into `think`, and intermediate assistant notes into `text ×N`, which is expandable the same way.
+- `think` shows the elapsed thinking time of the turn (summed over thinking runs), counting live while a thought streams. Replayed history has no timing: it shows `think`, or `think ×N` for several runs.
+- Status glyphs appear only when they mean something: `•` running, `✗` failed (both when a group has failed and running calls), `▾` expanded. Collapsed tool/text segments are `name ×N`; a collapsed `think` shows its duration or bare `think`.
+- Rows you expand directly (Ctrl+O), or that stay open via **Expand ongoing tool call**, are drawn below the summary in their normal position; the summary itself stays first.
+- The final reply is never folded.
 
 ### Everyday controls
 

@@ -22,7 +22,7 @@
 
 import type { Component } from "@earendil-works/pi-tui";
 import { readBridge as bridge, type Bridge } from "./bridge.ts";
-import { EmptyComponent, FoldableProse } from "./components.ts";
+import { EmptyComponent, FoldableProse, RENDERS_NOTHING } from "./components.ts";
 import type { ThemeLike } from "./row.ts";
 import type { NativeResultRenderer, ToolRenderer } from "./tool-renderer.ts";
 
@@ -471,9 +471,9 @@ function wrapThinkingRun(ctx: Decorating, region: any, blocks: string[], runInde
  * - The leading spacer is hidden only when every row of this message is hidden.
  * - Any spacer whose NEXT block draws zero lines (a folded-away prose block, a
  *   hidden compact thinking preview) is hidden too, so a folded row leaves no
- *   empty spacer behind. Native Markdown is never probed (its `text` + `theme`
- *   fields identify it) because rendering it only to check emptiness would be
- *   wasteful; every other sibling is a cheap wrapper or native Text.
+ *   empty spacer behind. Only components tagged with RENDERS_NOTHING (our own
+ *   wrappers, whose probe is a cheap `resolve(width) === null`) are asked;
+ *   native Markdown/Text is assumed non-empty and never double-rendered.
  */
 function wrapSpacer({ bridge: b, component }: Decorating, children: Component[]): void {
   for (let index = 0; index < children.length; index++) {
@@ -481,13 +481,15 @@ function wrapSpacer({ bridge: b, component }: Decorating, children: Component[])
     if (!child || typeof child.setLines !== "function") continue;
     const next = children[index + 1] as any;
     if (!next && index > 0) continue;
+    // MouseRegion only proxies its child, so unwrap it before asking whether
+    // the next block renders anything. Components without RENDERS_NOTHING
+    // (native Markdown/Text) are always non-empty and never rendered for a probe.
+    const probeTarget = typeof next?.onMouse === "function" && next.child !== undefined ? next.child : next;
     children[index] = {
       render: (width: number) => {
         if (index === 0 && b.messageSpacer(component) === false) return [];
-        if (next) {
-          const nativeMarkdown = typeof next.text === "string" && next.theme !== undefined;
-          if (!nativeMarkdown && next.render(width).length === 0) return [];
-        }
+        const probe = (probeTarget as Record<symbol, unknown> | undefined)?.[RENDERS_NOTHING];
+        if (typeof probe === "function" && (probe as (width: number) => boolean)(width)) return [];
         return [""];
       },
       invalidate: () => {},

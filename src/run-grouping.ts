@@ -12,7 +12,8 @@
  */
 
 import type { Config } from "./config.ts";
-import type { Count, Painter, Row, RunSummary, Segment, SegmentStatus } from "./row.ts";
+import { formatDuration, type Count, type Painter, type Row, type RunSummary, type Segment } from "./row.ts";
+export { formatDuration };
 
 export type Outcome = "success" | "failure" | "pending";
 
@@ -102,7 +103,19 @@ export class RunGrouping {
 
   /** True when the entry's own segment is expanded, so a host still shows its own row. */
   private ownSegmentExpanded(entry: Entry): boolean {
-    return isAction(entry) && this.expandedSegments.has(`${entry.cycle}:${segmentKey(entry)}`);
+    if (this.config.get("activitySummary") !== "segments") return false;
+    if (entry.kind === "other") return false;
+    return this.expandedSegments.has(`${entry.cycle}:${segmentKey(entry)}`);
+  }
+
+  /**
+   * Should the entry render its OWN row in addition to the segmented summary it
+   * hosts? True when the user expanded the row directly (Ctrl+O or an opened
+   * run), when its segment is expanded, or when `keepActiveToolsExpanded` keeps
+   * a running/lingering tool visible.
+   */
+  private hostContentVisible(entry: Entry): boolean {
+    return entry.expanded || this.opened.has(entry.id) || this.ownSegmentExpanded(entry) || this.keptActive(entry);
   }
 
   get enabled(): boolean {
@@ -230,9 +243,9 @@ export class RunGrouping {
     if (state === "show") return undefined;
     if (state === "hide") return null;
     const row = this.activitySummary(entry!, painter, now);
-    // A native-thinking host whose `think` segment is expanded also draws its
-    // own content below the summary line.
-    return entry && entry.kind === "thinking" && this.ownSegmentExpanded(entry) ? { ...row, withInner: true } : row;
+    // A prose/thinking host that must stay visible draws its own content below
+    // the summary line (expanded segment, Ctrl+O, or kept-active tool).
+    return entry && this.hostContentVisible(entry) ? { ...row, withInner: true } : row;
   }
 
   /** True when this row owns the single folded-activity replacement. */
@@ -279,9 +292,9 @@ export class RunGrouping {
     if (activity === "hide") return null;
     if (activity === "summary") {
       const row = this.activitySummary(entry!, painter);
-      // A tool/compact-thinking host stays the summary host, so when its own
-      // segment is expanded its normal row is drawn directly below the summary.
-      return entry && this.ownSegmentExpanded(entry) ? { ...row, follow: [base()] } : row;
+      // The host always draws the summary; when its own row must stay visible
+      // (expanded segment, Ctrl+O, kept-active) it is drawn directly below it.
+      return entry && this.hostContentVisible(entry) ? { ...row, follow: [base()] } : row;
     }
 
     const view = this.view(id);
@@ -378,7 +391,7 @@ export class RunGrouping {
     const views = this.views();
     if (this.config.get("activitySummary") === "segments") {
       const segments = views.segments.get(entry.cycle);
-      if (segments && segments.length > 0) return painter.segmentSummary(segments);
+      if (segments && segments.length > 0) return painter.segmentSummary(segments, this.now());
       return painter.summary({ done: [], failed: [], running: [] });
     }
     const actions = views.actions.get(entry.cycle);
@@ -497,17 +510,22 @@ export class RunGrouping {
     // A summary must never jump over something visible: cut at the last barrier.
     const lastBarrier = before.findLastIndex((entry) => entry.kind === "other");
     const region = before.slice(lastBarrier + 1);
-    const actionEntries = region.filter(isAction);
-    if (actionEntries.length === 0) return;
+    // A cycle with no tool/thinking work (prose only) never folds, matching the
+    // old summary modes; intermediate prose joins the summary as a `text` segment.
+    if (!region.some(isAction)) return;
 
-    segments.set(cycleId, buildSegments(actionEntries, cycleId, this.expandedSegments, this.now()));
-    const host = region.find((entry) => !entry.expanded && !this.opened.has(entry.id)) ?? region[0];
+    segments.set(cycleId, buildSegments(region, cycleId, this.expandedSegments));
+    // The host is ALWAYS the first entry of the region, so the summary keeps its
+    // place above expanded rows even while a row is open or lingering.
+    const host = region[0];
     for (const entry of region) {
       if (entry.kind === "other") continue;
       managed.add(entry.id);
-      // A member stays visible when the user expanded it directly (Ctrl+O) or its
-      // segment is expanded; everything else folds into the summary line.
-      const shown = entry.expanded || this.opened.has(entry.id) || this.ownSegmentExpanded(entry);
+      if (entry.id === host.id) continue;
+      // A member stays visible when the user expanded it directly (Ctrl+O),
+      // when its segment is expanded, or when keepActiveToolsExpanded keeps a
+      // running/lingering tool open; everything else folds into the summary.
+      const shown = this.hostContentVisible(entry);
       activity.set(entry.id, shown ? "show" : "hide");
     }
     activity.set(host.id, "summary");
@@ -575,19 +593,20 @@ export class RunGrouping {
 /** A tool or thinking row: what a "Worked for" fold and its tool counts are made of. */
 const isAction = (entry: Entry) => entry.kind === "tool" || entry.kind === "thinking";
 
-/** Segment a member belongs to: all thinking runs share `think`, tools group by name. */
-const segmentKey = (entry: Entry): string => (entry.kind === "thinking" ? "think" : entry.name);
+/** Segment a member belongs to: thinking runs, intermediate prose, or tools by name. */
+const segmentKey = (entry: Entry): string =>
+  entry.kind === "thinking" ? "think" : entry.kind === "prose" ? "prose" : `tool:${entry.name}`;
 
-/** Build a cycle's segmentation, in first-seen order (pre-composes display meta). */
-function buildSegments(entries: Entry[], cycleId: number, expanded: Set<string>, now: number): Segment[] {
+/** Build a cycle's segmentation, in first-seen order (raw timing; formatted at paint time). */
+function buildSegments(entries: Entry[], cycleId: number, expanded: Set<string>): Segment[] {
   type Acc = {
-    kind: "thinking" | "tool";
+    kind: "thinking" | "tool" | "prose";
     label: string;
     count: number;
     failed: boolean;
     pending: boolean;
-    startedKnown: boolean;
-    durationMs: number;
+    durationMs?: number;
+    activeSince?: number;
   };
   const order: string[] = [];
   const map = new Map<string, Acc>();
@@ -596,40 +615,39 @@ function buildSegments(entries: Entry[], cycleId: number, expanded: Set<string>,
     let acc = map.get(key);
     if (!acc) {
       acc = {
-        kind: entry.kind === "thinking" ? "thinking" : "tool",
-        label: entry.kind === "thinking" ? "think" : entry.name,
+        kind: entry.kind === "tool" ? "tool" : entry.kind === "thinking" ? "thinking" : "prose",
+        label: entry.kind === "thinking" ? "think" : entry.kind === "prose" ? "text" : entry.name,
         count: 0,
         failed: false,
         pending: false,
-        startedKnown: false,
-        durationMs: 0,
       };
       map.set(key, acc);
       order.push(key);
     }
     acc.count++;
     if (entry.outcome === "failure") acc.failed = true;
-    if (entry.outcome === "pending") acc.pending = true;
+    // Prose entries stay `pending` by construction (they never settle like a
+    // tool), so only a tool/thinking row can mark a segment as running.
+    if (entry.kind !== "prose" && entry.outcome === "pending") acc.pending = true;
     if (entry.kind === "thinking" && entry.startedAt !== undefined) {
-      acc.startedKnown = true;
-      acc.durationMs += Math.max(0, (entry.endedAt ?? now) - entry.startedAt);
+      if (entry.endedAt !== undefined) {
+        acc.durationMs = (acc.durationMs ?? 0) + Math.max(0, entry.endedAt - entry.startedAt);
+      } else {
+        acc.activeSince ??= entry.startedAt;
+      }
     }
   }
   return order.map((key) => {
     const acc = map.get(key)!;
-    const status: SegmentStatus = acc.failed ? "failure" : acc.pending ? "pending" : "done";
     return {
       key,
       kind: acc.kind,
       label: acc.label,
       count: acc.count,
-      status,
-      duration:
-        acc.kind === "thinking" && acc.startedKnown
-          ? acc.durationMs < 1000
-            ? "<1s"
-            : formatDuration(acc.durationMs)
-          : undefined,
+      failed: acc.failed,
+      pending: acc.pending,
+      durationMs: acc.durationMs,
+      activeSince: acc.activeSince,
       expanded: expanded.has(`${cycleId}:${key}`),
     };
   });
@@ -640,15 +658,6 @@ export function summarize(run: Entry[]): RunSummary {
   const named = (outcome: Outcome) =>
     countNames(run.filter((entry) => entry.outcome === outcome).map((entry) => entry.name));
   return { done: named("success"), failed: named("failure"), running: named("pending") };
-}
-
-/** Compact elapsed time: 3s, 2m 7s, 1h 4m. */
-export function formatDuration(milliseconds: number): string {
-  const totalSeconds = Math.floor(milliseconds / 1000);
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const minutes = Math.floor(totalSeconds / 60);
-  if (minutes < 60) return `${minutes}m ${totalSeconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 /** Count names in first-seen order: read, edit, read → read ×2, edit ×1. */

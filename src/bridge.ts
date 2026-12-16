@@ -101,8 +101,14 @@ function isConfigLike(value: unknown): value is Config {
 }
 
 function isGroupingLike(value: unknown): value is RunGrouping {
-  return typeof (value as RunGrouping | undefined)?.observe === "function"
-    && typeof (value as RunGrouping | undefined)?.rowFor === "function";
+  const grouping = value as RunGrouping | undefined;
+  return typeof grouping?.observe === "function"
+    && typeof grouping?.rowFor === "function"
+    // Newer APIs the bridge installs on every load; an instance adopted from an
+    // older load without them must not be reused (installBridges calls these).
+    && typeof grouping?.setRequestRender === "function"
+    && typeof grouping?.toggleSegment === "function"
+    && typeof grouping?.isSegmentExpanded === "function";
 }
 
 /** Adopt the previous load's state, or start fresh. */
