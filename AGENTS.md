@@ -31,7 +31,7 @@ at load time.
 | Fold adjacent finished rows into one summary | on | `groupToolRuns` |
 | Fold activity before the latest assistant prose into one summary | off | `foldIntermediateActivity` |
 | Fold only turns before the latest one | off | `foldEarlierTurnsOnly` |
-| Folded activity replacement | elapsed time | `activitySummary` |
+| Folded activity replacement: elapsed time, tool counts, or clickable segments (`think 20s · read ×2`) | elapsed time | `activitySummary` |
 | Left gutter bar | on | `gutter` |
 | Elapsed timer on running tools | on | `timer` |
 
@@ -114,6 +114,8 @@ editable while their parent is on. There is no reset row: presets are the reset 
   when none of the look keys exist.
 
 → `config.test.ts` "presets", `config-ui.test.ts` "presets in the config screen".
+
+`activitySummary` accepts `"elapsed"`, `"tools"`, or `"segments"` (one clickable line per turn, see §4). `segments` is opt-in and does not change the fresh-install preset.
 
 **Writing rules.** The editor writes only the changed key: a basic key, or
 `excludeTools` from the picker. Hand-written `glyphs`/`tokens` survive every write. It REFUSES to write a
@@ -305,6 +307,19 @@ lines for a folded-away row, spacer included", "keeps exactly one blank separato
 before a tool-hosted activity summary", "removes interstitial spacers left by
 fully hidden mixed assistant messages", "folds earlier prose into one summary
 with a single leading blank when a final answer streams in".
+
+### Segmented summary ( `activitySummary: "segments"` )
+
+One clickable line per turn, hosted by the **FIRST** foldable activity entry of the cycle (not the tail): `think 20s · read ×2 · bash ×2`. Every foldable entry before the latest prose (or the whole cycle while no prose exists) is `managed`: hidden unless its segment is expanded, unless the user expanded the row directly. Expanded members then render in their original transcript order BELOW the summary and above the final answer. Rules:
+
+- `Painter.segmentSummary()` paints the segments and records one `Row.hits` range per segment in content columns (gutter excluded). `CompactLine` / `FoldableProse` map `event.x - gutterWidth` to a hit key and pass it to `grouping.click(id, hit, onHeader)`; old summary modes get `hit = undefined` and keep `open()`.
+- Clicking a segment calls `toggleSegment(cycle, key)`. Toggling is per cycle and per segment key (`think` for all thinking runs, the tool's `summaryName` otherwise). A click on the summary that misses a segment is swallowed so Pi's own toggle never expands the host.
+- A host whose own segment is expanded still draws the summary: tool and compact-thinking hosts get `Row.follow` (their normal row below), `FoldableProse` hosts get `Row.withInner` (renders `inner` below the summary and forwards mouse events past it).
+- Entries in `managed` are excluded from `groupToolRuns` folds, so expanding a segment shows each row individually instead of re-folding into a run summary.
+- Thinking duration is measured from live observations only: `observeThinking` records `startedAt` on the first pending observation and `endedAt` on the first done observation. Replay arrives already done and contributes no time (no `startedAt`). Sub-second times print `<1s`.
+- The views cache key includes `activitySummary`; `expandedSegments` is invalidated through the existing `version` bump. A visible barrier (`kind: "other"`) and a user message cut the region, so a summary never jumps over visible content.
+- Click-driven state changes must repaint: `RunGrouping.click()` calls the `requestRender` hook installed by `installBridges()` (the hidden widget captures the TUI handle in `index.ts`). Without it a click on replayed history toggles state but nothing repaints because a handled click stops Pi's own handler.
+- Spacers follow the same "draw nothing" rule: `wrapSpacer` replaces every `Spacer` in an assistant message, and hides any spacer whose next sibling renders zero lines (a hidden compact thinking preview or a folded prose block). Probe only wrappers/native Text — never native Markdown (`text` + `theme`), to avoid double rendering. → `core-patch.test.ts` "leaves no blank line behind a folded thinking row in the final message", "segmented activity summary" cases; `segments.test.ts`.
 
 ### A click on a summary opens the run; it must not reach Pi's toggle
 

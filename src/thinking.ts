@@ -57,7 +57,7 @@ export function createThinkingPreview(deps: ThinkingDeps): ThinkingPreview {
 
     if (owner && runIndex !== undefined) {
       const id = grouping.thinkingId(owner, runIndex);
-      line.setRow(() => grouping.rowFor(id, new Painter(theme, config), paint), (onHeader) => grouping.click(id, onHeader));
+      line.setRow(() => grouping.rowFor(id, new Painter(theme, config), paint), (hit, onHeader) => grouping.click(id, hit, onHeader));
     } else {
       line.setRow(paint);
     }

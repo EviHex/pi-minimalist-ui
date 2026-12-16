@@ -8,7 +8,7 @@
 
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
-import { gutterWidth, type Row } from "./row.ts";
+import { gutterWidth, type Hit, type Row } from "./row.ts";
 
 /**
  * Injectable timer pair. Production passes Node's globals; tests pass fakes so
@@ -86,6 +86,14 @@ function isLeftClick(event: TuiMouseEvent): boolean {
   return event.type === "click" && event.button === "left";
 }
 
+/** The clickable segment under a content column, or undefined. */
+function hitAt(hits: Hit[] | undefined, x: number): string | undefined {
+  return hits?.find((hit) => x >= hit.start && x < hit.end)?.key;
+}
+
+/** A row resolver's click callback: the hit segment (if any) and whether the header line was clicked. */
+type RowClick = (hit: string | undefined, onHeader: boolean) => boolean;
+
 /**
  * One physical terminal line (several for an expanded row) with width-aware
  * truncation and full-width color.
@@ -100,9 +108,12 @@ function isLeftClick(event: TuiMouseEvent): boolean {
  */
 export class CompactLine implements Component {
   private resolve: ResolveRow = () => null;
-  private click?: (onHeader: boolean) => boolean;
+  private click?: RowClick;
   /** Did the last render draw a header line at y=0? */
   private headed = false;
+  /** Hit ranges and gutter width of the last painted main row, for click lookup. */
+  private lastHits?: Hit[];
+  private lastGutter = 0;
   private ticker: unknown;
   private timers: Timers;
 
@@ -113,9 +124,10 @@ export class CompactLine implements Component {
   /**
    * Install the row resolver. Called on every updateDisplay with fresh state.
    * `click` returning true stops Pi's own left-click (expand) handler; its
-   * argument says whether the click landed on the row's header line.
+   * arguments are the hit segment under the click (if any) and whether the click
+   * landed on the row's header line.
    */
-  setRow(resolve: ResolveRow, click?: (onHeader: boolean) => boolean): void {
+  setRow(resolve: ResolveRow, click?: RowClick): void {
     this.resolve = resolve;
     this.click = click;
   }
@@ -125,7 +137,13 @@ export class CompactLine implements Component {
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
     if (!isLeftClick(event)) return undefined;
     // `y` is local to THIS component (Container subtracts earlier siblings).
-    return this.click?.(this.headed && event.y === 0) ? { handled: true } : undefined;
+    if (this.headed && event.y === 0) return this.click?.(undefined, true) ? { handled: true } : undefined;
+    // Below the optional header + blank separator, only the main row is ours;
+    // clicks on `follow` rows fall through to Pi's own toggle.
+    const mainLine = this.headed ? 2 : 0;
+    if (event.y !== mainLine) return undefined;
+    const hit = hitAt(this.lastHits, event.x - this.lastGutter);
+    return this.click?.(hit, false) ? { handled: true } : undefined;
   }
 
   /**
@@ -148,7 +166,12 @@ export class CompactLine implements Component {
   render(width: number): readonly string[] {
     const row = this.resolve(width);
     this.headed = row?.header !== undefined;
-    return [...(row?.header ? [...renderRow(row.header, width), ""] : []), ...renderRow(row, width)];
+    this.lastHits = row?.hits;
+    this.lastGutter = row ? gutterWidth(row.gutter) : 0;
+    const lines = [...(row?.header ? [...renderRow(row.header, width), ""] : []), ...renderRow(row, width)];
+    // Follow rows belong to the same host (a segmented summary's own expanded row).
+    if (row?.follow) for (const follow of row.follow) lines.push(...renderRow(follow, width));
+    return lines;
   }
 
   // Component contract allows cached components to be invalidated. This class
@@ -168,22 +191,26 @@ export class FoldableProse implements Component {
   private inner: Component;
   private resolve: (width: number) => Row | null | undefined;
   private header: () => Row | undefined;
-  private click: (onHeader: boolean) => boolean;
-  /** What the last render drew: nothing, a folded summary, or `inner` (optionally below a header). */
-  private mode: "hidden" | "summary" | "native" = "hidden";
+  private click: RowClick;
+  /** What the last render drew: nothing, a folded summary, a summary above inner, or `inner`. */
+  private mode: "hidden" | "summary" | "summaryInner" | "native" = "hidden";
   /** Rendered header line count above `inner` (excluding the blank separator) when `mode === "native"`. */
   private headerLines = 0;
+  /** Summary line count when the summary (or summary + inner) is drawn. */
+  private summaryLines = 0;
+  private lastHits?: Hit[];
+  private lastGutter = 0;
 
   /**
    * `header` is the opened-run header to draw above the native output; `click`
-   * has the same contract as `CompactLine.setRow`'s: it gets whether the click
-   * landed on that header line.
+   * has the same contract as `CompactLine.setRow`'s: it gets the hit segment and
+   * whether the click landed on that header line.
    */
   constructor(
     inner: Component,
     resolve: (width: number) => Row | null | undefined,
     header: () => Row | undefined,
-    click: (onHeader: boolean) => boolean,
+    click: RowClick,
   ) {
     this.inner = inner;
     this.resolve = resolve;
@@ -194,11 +221,29 @@ export class FoldableProse implements Component {
   render(width: number): readonly string[] {
     const row = this.resolve(width);
     if (row !== undefined) {
-      this.mode = row === null ? "hidden" : "summary";
+      if (row === null) {
+        this.mode = "hidden";
+        this.summaryLines = 0;
+        this.headerLines = 0;
+        return [];
+      }
+      this.lastHits = row.hits;
+      this.lastGutter = gutterWidth(row.gutter);
+      const summary = renderRow(row, width);
+      this.summaryLines = summary.length;
       this.headerLines = 0;
-      return renderRow(row, width);
+      if (row.withInner) {
+        // A summary host may need to show its own content (native thinking whose
+        // `think` segment is expanded) directly below the summary line.
+        this.mode = "summaryInner";
+        return [...summary, ...this.inner.render(width)];
+      }
+      this.mode = "summary";
+      return summary;
     }
     this.mode = "native";
+    this.lastHits = undefined;
+    this.lastGutter = 0;
     const header = this.header();
     if (!header) {
       this.headerLines = 0;
@@ -209,25 +254,35 @@ export class FoldableProse implements Component {
     return [...headerLines, "", ...this.inner.render(width)];
   }
 
-  // Summary and header clicks toggle the fold; events on the native output
-  // below forward to `inner` (unhandled events return undefined so Pi's own
-  // thinking MouseRegion keeps working). `y` is local to THIS component.
-  handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (this.mode === "hidden") return undefined;
-    const onHeader = event.y >= 0 && event.y < this.headerLines;
-    if (this.mode === "summary") {
-      if (event.y < 0 || event.y >= event.height) return undefined;
-      return isLeftClick(event) && this.click(false) ? { handled: true } : undefined;
-    }
-    if (onHeader) {
-      return isLeftClick(event) && this.click(true) ? { handled: true } : undefined;
-    }
-    const offset = this.headerLines > 0 ? this.headerLines + 1 : 0;
+  /** Forward a click past `offset` lines to the wrapped component (coordinates shifted). */
+  private forward(event: TuiMouseEvent, offset: number): TuiMouseEventResult | undefined {
     const y = event.y - offset;
     const height = event.height - offset;
     if (y < 0 || y >= height) return undefined;
     // shortcut: calls inner.handleMouse directly because pi-tui does not export child mouse dispatch (so capture/focus targets this wrapper), upgrade if pi-tui exports one.
     return this.inner.handleMouse?.({ ...event, y, height });
+  }
+
+  // Summary and header clicks toggle the fold (or one segment); events on the
+  // native output below forward to `inner` (unhandled events return undefined so
+  // Pi's own thinking MouseRegion keeps working). `y` is local to THIS component.
+  handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    if (this.mode === "hidden") return undefined;
+    if (this.mode === "summary" || this.mode === "summaryInner") {
+      if (event.y >= 0 && event.y < this.summaryLines) {
+        if (!isLeftClick(event)) return undefined;
+        const hit = hitAt(this.lastHits, event.x - this.lastGutter);
+        return this.click(hit, false) ? { handled: true } : undefined;
+      }
+      if (this.mode === "summary") return undefined;
+      return this.forward(event, this.summaryLines);
+    }
+    const onHeader = event.y >= 0 && event.y < this.headerLines;
+    if (onHeader) {
+      return isLeftClick(event) && this.click(undefined, true) ? { handled: true } : undefined;
+    }
+    const offset = this.headerLines > 0 ? this.headerLines + 1 : 0;
+    return this.forward(event, offset);
   }
 
   invalidate(): void {

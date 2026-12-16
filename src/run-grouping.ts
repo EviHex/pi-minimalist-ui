@@ -12,7 +12,7 @@
  */
 
 import type { Config } from "./config.ts";
-import type { Count, Painter, Row, RunSummary } from "./row.ts";
+import type { Count, Painter, Row, RunSummary, Segment, SegmentStatus } from "./row.ts";
 
 export type Outcome = "success" | "failure" | "pending";
 
@@ -31,6 +31,9 @@ type Entry = {
   foldable: boolean;
   /** A tool call that just finished and keeps its running view for a few seconds (`toolLingerSeconds`). */
   lingering: boolean;
+  /** Thinking only: first observation as pending, and the completion observation (live streaming). */
+  startedAt?: number;
+  endedAt?: number;
 };
 
 type Cycle = { startedAt: number; settledAt?: number };
@@ -45,6 +48,10 @@ type ViewCache = {
   activity: Map<string, ActivityState>;
   grouped: Map<string, RowView>;
   actions: Map<number, RunSummary>;
+  /** Segmented summaries (`activitySummary: "segments"`): one per cycle. */
+  segments: Map<number, Segment[]>;
+  /** Entry id of the entry drawing a segmented summary → its cycle. */
+  summaryCycle: Map<string, number>;
 };
 
 export class RunGrouping {
@@ -61,11 +68,41 @@ export class RunGrouping {
   private agentActive = false;
   /** Rows the user opened out of a summary by clicking it. They stay out of folds until `close()`. */
   private opened = new Map<string, OpenRun>();
+  /** Expanded segments of a segmented summary, keyed `${cycle}:${segmentKey}`. */
+  private expandedSegments = new Set<string>();
   private version = 0;
   private cache?: ViewCache;
+  private now: () => number;
+  /** Repaint the TUI after a mouse-driven toggle; set by the bridge install. */
+  private requestRender?: () => void;
 
-  constructor(config: Config) {
+  constructor(config: Config, now: () => number = Date.now) {
     this.config = config;
+    this.now = now;
+  }
+
+  /** Toggle one summary segment (`think`, `read`, …) of a cycle; returns the new state. */
+  toggleSegment(cycle: number, key: string): boolean {
+    const id = `${cycle}:${key}`;
+    const expanded = !this.expandedSegments.has(id);
+    if (expanded) this.expandedSegments.add(id);
+    else this.expandedSegments.delete(id);
+    this.invalidateViews();
+    return expanded;
+  }
+
+  /** Repaint hook for click-driven state changes (the TUI does not repaint on its own). */
+  setRequestRender(requestRender: (() => void) | undefined): void {
+    this.requestRender = requestRender;
+  }
+
+  isSegmentExpanded(cycle: number, key: string): boolean {
+    return this.expandedSegments.has(`${cycle}:${key}`);
+  }
+
+  /** True when the entry's own segment is expanded, so a host still shows its own row. */
+  private ownSegmentExpanded(entry: Entry): boolean {
+    return isAction(entry) && this.expandedSegments.has(`${entry.cycle}:${segmentKey(entry)}`);
   }
 
   get enabled(): boolean {
@@ -137,6 +174,17 @@ export class RunGrouping {
     const id = this.thinkingId(owner, runIndex);
     this.rememberOwnerEntry(owner, id);
     this.observe(id, "think", done ? "success" : "pending", expanded, true, "thinking");
+    // Duration is measured from live streaming only: replayed history arrives
+    // already done, so it has no startedAt and contributes no time.
+    const entry = this.byId.get(id)!;
+    if (!done) {
+      entry.startedAt ??= this.now();
+      return;
+    }
+    if (entry.startedAt !== undefined && entry.endedAt === undefined) {
+      entry.endedAt = this.now();
+      this.invalidateViews();
+    }
   }
 
   /** Record prose and return its stable id. `stopReason=stop` marks a final answer. */
@@ -181,7 +229,10 @@ export class RunGrouping {
     const state = this.activityState(entry);
     if (state === "show") return undefined;
     if (state === "hide") return null;
-    return this.activitySummary(entry!, painter, now);
+    const row = this.activitySummary(entry!, painter, now);
+    // A native-thinking host whose `think` segment is expanded also draws its
+    // own content below the summary line.
+    return entry && entry.kind === "thinking" && this.ownSegmentExpanded(entry) ? { ...row, withInner: true } : row;
   }
 
   /** True when this row owns the single folded-activity replacement. */
@@ -226,7 +277,12 @@ export class RunGrouping {
     const entry = this.byId.get(id);
     const activity = this.activityState(entry);
     if (activity === "hide") return null;
-    if (activity === "summary") return this.activitySummary(entry!, painter);
+    if (activity === "summary") {
+      const row = this.activitySummary(entry!, painter);
+      // A tool/compact-thinking host stays the summary host, so when its own
+      // segment is expanded its normal row is drawn directly below the summary.
+      return entry && this.ownSegmentExpanded(entry) ? { ...row, follow: [base()] } : row;
+    }
 
     const view = this.view(id);
     if (view === "show") return entry ? this.withHeader(entry, base(), painter) : base();
@@ -275,9 +331,22 @@ export class RunGrouping {
     return true;
   }
 
-  /** The click handler of a row drawn by `CompactLine`: header folds back, anything else opens. */
-  click(id: string, onHeader: boolean): boolean {
-    return onHeader ? this.close(id) : this.open(id);
+  /**
+   * The click handler of a row drawn by `CompactLine` / `FoldableProse`.
+   * - header of an opened run: folds it back;
+   * - a hit on a segmented summary: toggles that segment only;
+   * - any other click on a segmented summary: swallowed (no whole-run open);
+   * - otherwise: opens the folded run this row draws (old summary modes).
+   */
+  click(id: string, hit?: string, onHeader = false): boolean {
+    const cycle = this.views().summaryCycle.get(id);
+    const handled = onHeader
+      ? this.close(id)
+      : cycle !== undefined
+        ? (hit !== undefined && this.toggleSegment(cycle, hit), true)
+        : this.open(id);
+    if (handled) this.requestRender?.();
+    return handled;
   }
 
   /** The header of an opened run, on its first member only, while the fold that made it is on. */
@@ -306,7 +375,13 @@ export class RunGrouping {
 
   /** The `activitySummary` mode decides what a folded activity run shows. */
   private activitySummary(entry: Entry, painter: Painter, now = Date.now()): Row {
-    const actions = this.views().actions.get(entry.cycle);
+    const views = this.views();
+    if (this.config.get("activitySummary") === "segments") {
+      const segments = views.segments.get(entry.cycle);
+      if (segments && segments.length > 0) return painter.segmentSummary(segments);
+      return painter.summary({ done: [], failed: [], running: [] });
+    }
+    const actions = views.actions.get(entry.cycle);
     if (this.config.get("activitySummary") === "tools" && actions) return painter.summary(actions);
     const cycle = this.cycles.get(entry.cycle);
     const elapsed = Math.max(0, (cycle?.settledAt ?? now) - (cycle?.startedAt ?? now));
@@ -321,33 +396,18 @@ export class RunGrouping {
       this.config.get("foldIntermediateActivity"),
       this.config.get("keepActiveToolsExpanded"),
       this.config.get("foldEarlierTurnsOnly"),
+      this.config.get("activitySummary"),
     ].join(":");
     if (this.cache?.key === key) return this.cache;
 
     const activity = new Map<string, ActivityState>();
     const grouped = new Map<string, RowView>();
     const actions = new Map<number, RunSummary>();
-
-    if (this.enabled) {
-      for (let first = 0; first < this.entries.length;) {
-        if (!this.foldable(this.entries[first])) {
-          first++;
-          continue;
-        }
-        let last = first + 1;
-        // A new agent cycle (user prompt) also cuts the run.
-        while (
-          last < this.entries.length &&
-          this.foldable(this.entries[last]) &&
-          this.entries[last].cycle === this.entries[first].cycle
-        ) last++;
-        if (last - first > 1) {
-          for (let index = first; index < last - 1; index++) grouped.set(this.entries[index].id, "hide");
-          grouped.set(this.entries[last - 1].id, summarize(this.entries.slice(first, last)));
-        }
-        first = last;
-      }
-    }
+    const segments = new Map<number, Segment[]>();
+    const summaryCycle = new Map<string, number>();
+    /** Entries owned by a segmented activity summary: run grouping must leave them alone. */
+    const managed = new Set<string>();
+    const segmentsMode = this.config.get("activitySummary") === "segments";
 
     if (this.config.get("foldIntermediateActivity")) {
       const byCycle = new Map<number, Entry[]>();
@@ -361,24 +421,97 @@ export class RunGrouping {
       const latest = this.config.get("foldEarlierTurnsOnly") ? Math.max(...byCycle.keys()) : undefined;
       for (const [cycleId, entries] of byCycle) {
         if (cycleId === latest) continue;
-        const prose = entries.filter((entry) => entry.kind === "prose");
-        if (prose.length < 2) continue;
-
-        const beforeLatest = entries.slice(0, entries.indexOf(prose.at(-1)!));
-        // A cycle of consecutive prose only (no tool, no thinking) has nothing to fold.
-        if (!beforeLatest.some(isAction)) continue;
-        const collapsible = beforeLatest.filter((entry) => this.activityFoldable(entry));
-        for (let index = 0; index < collapsible.length - 1; index++) {
-          activity.set(collapsible[index].id, "hide");
-        }
-        const tail = collapsible.at(-1);
-        if (tail) activity.set(tail.id, "summary");
-        const actionEntries = beforeLatest.filter(isAction);
-        if (actionEntries.length > 0) actions.set(cycleId, summarize(actionEntries));
+        if (segmentsMode) this.foldSegments(cycleId, entries, activity, segments, summaryCycle, managed);
+        else this.foldEarlierProse(cycleId, entries, activity, actions);
       }
     }
 
-    return (this.cache = { key, activity, grouped, actions });
+    if (this.enabled) {
+      const runFoldable = (entry: Entry | undefined) => this.foldable(entry) && !managed.has(entry!.id);
+      for (let first = 0; first < this.entries.length;) {
+        if (!runFoldable(this.entries[first])) {
+          first++;
+          continue;
+        }
+        let last = first + 1;
+        // A new agent cycle (user prompt) also cuts the run.
+        while (
+          last < this.entries.length &&
+          runFoldable(this.entries[last]) &&
+          this.entries[last].cycle === this.entries[first].cycle
+        ) last++;
+        if (last - first > 1) {
+          for (let index = first; index < last - 1; index++) grouped.set(this.entries[index].id, "hide");
+          grouped.set(this.entries[last - 1].id, summarize(this.entries.slice(first, last)));
+        }
+        first = last;
+      }
+    }
+
+    return (this.cache = { key, activity, grouped, actions, segments, summaryCycle });
+  }
+
+  /**
+   * Old summary modes (`elapsed` / `tools`): hide everything before a cycle's
+   * latest prose behind ONE tail-hosted summary.
+   */
+  private foldEarlierProse(
+    cycleId: number,
+    entries: Entry[],
+    activity: Map<string, ActivityState>,
+    actions: Map<number, RunSummary>,
+  ): void {
+    const prose = entries.filter((entry) => entry.kind === "prose");
+    if (prose.length < 2) return;
+
+    const beforeLatest = entries.slice(0, entries.indexOf(prose.at(-1)!));
+    // A cycle of consecutive prose only (no tool, no thinking) has nothing to fold.
+    if (!beforeLatest.some(isAction)) return;
+    const collapsible = beforeLatest.filter((entry) => this.activityFoldable(entry));
+    for (let index = 0; index < collapsible.length - 1; index++) {
+      activity.set(collapsible[index].id, "hide");
+    }
+    const tail = collapsible.at(-1);
+    if (tail) activity.set(tail.id, "summary");
+    const actionEntries = beforeLatest.filter(isAction);
+    if (actionEntries.length > 0) actions.set(cycleId, summarize(actionEntries));
+  }
+
+  /**
+   * Segmented summary mode: one clickable line at the TOP of a cycle's activity,
+   * e.g. `think 20s · read ×2 · bash ×2`. Every foldable entry before the latest
+   * prose (or the whole cycle, while no prose exists yet) is hidden unless its
+   * segment is expanded; expanded entries then render in their original
+   * transcript order BELOW the summary and above the final reply.
+   */
+  private foldSegments(
+    cycleId: number,
+    entries: Entry[],
+    activity: Map<string, ActivityState>,
+    segments: Map<number, Segment[]>,
+    summaryCycle: Map<string, number>,
+    managed: Set<string>,
+  ): void {
+    const latestProse = entries.findLastIndex((entry) => entry.kind === "prose");
+    const before = latestProse === -1 ? entries : entries.slice(0, latestProse);
+    // A summary must never jump over something visible: cut at the last barrier.
+    const lastBarrier = before.findLastIndex((entry) => entry.kind === "other");
+    const region = before.slice(lastBarrier + 1);
+    const actionEntries = region.filter(isAction);
+    if (actionEntries.length === 0) return;
+
+    segments.set(cycleId, buildSegments(actionEntries, cycleId, this.expandedSegments, this.now()));
+    const host = region.find((entry) => !entry.expanded && !this.opened.has(entry.id)) ?? region[0];
+    for (const entry of region) {
+      if (entry.kind === "other") continue;
+      managed.add(entry.id);
+      // A member stays visible when the user expanded it directly (Ctrl+O) or its
+      // segment is expanded; everything else folds into the summary line.
+      const shown = entry.expanded || this.opened.has(entry.id) || this.ownSegmentExpanded(entry);
+      activity.set(entry.id, shown ? "show" : "hide");
+    }
+    activity.set(host.id, "summary");
+    summaryCycle.set(host.id, cycleId);
   }
 
   private invalidateViews(): void {
@@ -441,6 +574,66 @@ export class RunGrouping {
 
 /** A tool or thinking row: what a "Worked for" fold and its tool counts are made of. */
 const isAction = (entry: Entry) => entry.kind === "tool" || entry.kind === "thinking";
+
+/** Segment a member belongs to: all thinking runs share `think`, tools group by name. */
+const segmentKey = (entry: Entry): string => (entry.kind === "thinking" ? "think" : entry.name);
+
+/** Build a cycle's segmentation, in first-seen order (pre-composes display meta). */
+function buildSegments(entries: Entry[], cycleId: number, expanded: Set<string>, now: number): Segment[] {
+  type Acc = {
+    kind: "thinking" | "tool";
+    label: string;
+    count: number;
+    failed: boolean;
+    pending: boolean;
+    startedKnown: boolean;
+    durationMs: number;
+  };
+  const order: string[] = [];
+  const map = new Map<string, Acc>();
+  for (const entry of entries) {
+    const key = segmentKey(entry);
+    let acc = map.get(key);
+    if (!acc) {
+      acc = {
+        kind: entry.kind === "thinking" ? "thinking" : "tool",
+        label: entry.kind === "thinking" ? "think" : entry.name,
+        count: 0,
+        failed: false,
+        pending: false,
+        startedKnown: false,
+        durationMs: 0,
+      };
+      map.set(key, acc);
+      order.push(key);
+    }
+    acc.count++;
+    if (entry.outcome === "failure") acc.failed = true;
+    if (entry.outcome === "pending") acc.pending = true;
+    if (entry.kind === "thinking" && entry.startedAt !== undefined) {
+      acc.startedKnown = true;
+      acc.durationMs += Math.max(0, (entry.endedAt ?? now) - entry.startedAt);
+    }
+  }
+  return order.map((key) => {
+    const acc = map.get(key)!;
+    const status: SegmentStatus = acc.failed ? "failure" : acc.pending ? "pending" : "done";
+    return {
+      key,
+      kind: acc.kind,
+      label: acc.label,
+      count: acc.count,
+      status,
+      duration:
+        acc.kind === "thinking" && acc.startedKnown
+          ? acc.durationMs < 1000
+            ? "<1s"
+            : formatDuration(acc.durationMs)
+          : undefined,
+      expanded: expanded.has(`${cycleId}:${key}`),
+    };
+  });
+}
 
 /** Group a run's entries by outcome, each in first-seen order. */
 export function summarize(run: Entry[]): RunSummary {

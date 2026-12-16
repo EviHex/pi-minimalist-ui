@@ -402,7 +402,7 @@ function foldable({ bridge: b, theme }: Decorating, inner: Component, id: string
     inner,
     () => b.proseView(id, theme!),
     () => b.proseHeader(id, theme!),
-    (onHeader) => b.click(id, onHeader),
+    (hit, onHeader) => b.click(id, hit, onHeader),
   );
 }
 
@@ -465,15 +465,31 @@ function wrapThinkingRun(ctx: Decorating, region: any, blocks: string[], runInde
 }
 
 /**
- * Leading spacer: hidden only when every row of this message is hidden.
- * Identified by what it DOES (renders exactly one blank line) rather than by
- * class, for the same cross-loading-mode reason as isMouseRegion.
+ * Spacers between visible blocks. Identified by what they DO (setLines) rather
+ * than by class, for the same cross-loading-mode reason as isMouseRegion.
+ *
+ * - The leading spacer is hidden only when every row of this message is hidden.
+ * - Any spacer whose NEXT block draws zero lines (a folded-away prose block, a
+ *   hidden compact thinking preview) is hidden too, so a folded row leaves no
+ *   empty spacer behind. Native Markdown is never probed (its `text` + `theme`
+ *   fields identify it) because rendering it only to check emptiness would be
+ *   wasteful; every other sibling is a cheap wrapper or native Text.
  */
 function wrapSpacer({ bridge: b, component }: Decorating, children: Component[]): void {
-  const first = children[0] as any;
-  if (first && typeof first.setLines === "function") {
-    children[0] = {
-      render: () => (b.messageSpacer(component) === false ? [] : [""]),
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index] as any;
+    if (!child || typeof child.setLines !== "function") continue;
+    const next = children[index + 1] as any;
+    if (!next && index > 0) continue;
+    children[index] = {
+      render: (width: number) => {
+        if (index === 0 && b.messageSpacer(component) === false) return [];
+        if (next) {
+          const nativeMarkdown = typeof next.text === "string" && next.theme !== undefined;
+          if (!nativeMarkdown && next.render(width).length === 0) return [];
+        }
+        return [""];
+      },
       invalidate: () => {},
     };
   }
