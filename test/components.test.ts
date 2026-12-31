@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
-import { CompactLine, EmptyComponent, FoldableProse, GutteredComponent } from "../src/components.ts";
+import { CompactLine, EmptyComponent, FoldableProse, GutteredComponent, RENDERS_NOTHING } from "../src/components.ts";
 import { gutterWidth } from "../src/row.ts";
 import { fakeTheme, fakeTimers, plain, plainTheme, testPainter } from "../test/test-support.ts";
 
@@ -57,6 +57,17 @@ describe("CompactLine", () => {
     const line = new CompactLine(fakeTimers());
     line.setRow(() => null);
     assert.deepEqual(line.render(80), [], "a hidden row must add zero lines, not a blank one");
+  });
+
+  it("tells a sibling spacer when it will draw nothing", () => {
+    const line = new CompactLine(fakeTimers());
+    let hidden = true;
+    line.setRow(() => (hidden ? null : widthPainter.labeled({ label: "read", details: "a.ts" })));
+    const probe = (line as unknown as Record<symbol, (width: number) => boolean>)[RENDERS_NOTHING];
+    assert.equal(typeof probe, "function");
+    assert.equal(probe(80), true);
+    hidden = false;
+    assert.equal(probe(80), false);
   });
 
   it("re-resolves the row on every render, so /quiet repaints existing rows", () => {
@@ -359,6 +370,23 @@ describe("FoldableProse", () => {
     assert.equal(prose.handleMouse(mouseEvent({ y: 0, height: 1 })), undefined);
     assert.deepEqual(foldCalls, [false]);
     assert.equal(received.length, 2);
+  });
+
+  it("tells a sibling spacer when it will draw nothing", () => {
+    let state: "native" | "hidden" | "summary" = "hidden";
+    const prose = new FoldableProse(
+      fixedLines(["native text"]),
+      () => (state === "native" ? undefined : state === "hidden" ? null : widthPainter.labeled({ label: "summary" })),
+      () => undefined,
+      () => true,
+    );
+    const probe = (prose as unknown as Record<symbol, (width: number) => boolean>)[RENDERS_NOTHING];
+    assert.equal(typeof probe, "function");
+    assert.equal(probe(80), true, "null resolution draws no lines");
+    state = "summary";
+    assert.equal(probe(80), false);
+    state = "native";
+    assert.equal(probe(80), false, "native markdown is assumed non-empty");
   });
 });
 

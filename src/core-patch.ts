@@ -22,7 +22,7 @@
 
 import type { Component } from "@earendil-works/pi-tui";
 import { readBridge as bridge, type Bridge } from "./bridge.ts";
-import { EmptyComponent, FoldableProse } from "./components.ts";
+import { EmptyComponent, FoldableProse, RENDERS_NOTHING } from "./components.ts";
 import type { ThemeLike } from "./row.ts";
 import type { NativeResultRenderer, ToolRenderer } from "./tool-renderer.ts";
 
@@ -465,15 +465,33 @@ function wrapThinkingRun(ctx: Decorating, region: any, blocks: string[], runInde
 }
 
 /**
- * Leading spacer: hidden only when every row of this message is hidden.
- * Identified by what it DOES (renders exactly one blank line) rather than by
- * class, for the same cross-loading-mode reason as isMouseRegion.
+ * Spacers between visible blocks. Identified by what they DO (setLines) rather
+ * than by class, for the same cross-loading-mode reason as isMouseRegion.
+ *
+ * - The leading spacer is hidden only when every row of this message is hidden.
+ * - Any spacer whose NEXT block draws zero lines (a folded-away prose block, a
+ *   hidden compact thinking preview) is hidden too, so a folded row leaves no
+ *   empty spacer behind. Only components tagged with RENDERS_NOTHING (our own
+ *   wrappers, whose probe is a cheap `resolve(width) === null`) are asked;
+ *   native Markdown/Text is assumed non-empty and never double-rendered.
  */
 function wrapSpacer({ bridge: b, component }: Decorating, children: Component[]): void {
-  const first = children[0] as any;
-  if (first && typeof first.setLines === "function") {
-    children[0] = {
-      render: () => (b.messageSpacer(component) === false ? [] : [""]),
+  for (let index = 0; index < children.length; index++) {
+    const child = children[index] as any;
+    if (!child || typeof child.setLines !== "function") continue;
+    const next = children[index + 1] as any;
+    if (!next && index > 0) continue;
+    // MouseRegion only proxies its child, so unwrap it before asking whether
+    // the next block renders anything. Components without RENDERS_NOTHING
+    // (native Markdown/Text) are always non-empty and never rendered for a probe.
+    const probeTarget = typeof next?.onMouse === "function" && next.child !== undefined ? next.child : next;
+    children[index] = {
+      render: (width: number) => {
+        if (index === 0 && b.messageSpacer(component) === false) return [];
+        const probe = (probeTarget as Record<symbol, unknown> | undefined)?.[RENDERS_NOTHING];
+        if (typeof probe === "function" && (probe as (width: number) => boolean)(width)) return [];
+        return [""];
+      },
       invalidate: () => {},
     };
   }
