@@ -87,6 +87,14 @@ function isLeftClick(event: TuiMouseEvent): boolean {
 }
 
 /**
+ * Marks a component whose `render` may draw ZERO lines for a folded/hidden row,
+ * with a cheap `(width) => boolean` predicate. `core-patch.ts` uses it to hide
+ * the spacer before a folded sibling WITHOUT rendering native Markdown twice;
+ * components without the marker are assumed non-empty.
+ */
+export const RENDERS_NOTHING = Symbol.for("pi.minimalist.renders-nothing");
+
+/**
  * One physical terminal line (several for an expanded row) with width-aware
  * truncation and full-width color.
  *
@@ -108,6 +116,7 @@ export class CompactLine implements Component {
 
   constructor(timers: Timers = realTimers) {
     this.timers = timers;
+    (this as unknown as Record<symbol, unknown>)[RENDERS_NOTHING] = (width: number) => this.resolve(width) === null;
   }
 
   /**
@@ -189,6 +198,9 @@ export class FoldableProse implements Component {
     this.resolve = resolve;
     this.header = header;
     this.click = click;
+    // Only a `null` resolution draws nothing; native mode renders non-empty
+    // Markdown/Text inner components, so the probe needs no inner render.
+    (this as unknown as Record<symbol, unknown>)[RENDERS_NOTHING] = (width: number) => this.resolve(width) === null;
   }
 
   render(width: number): readonly string[] {
