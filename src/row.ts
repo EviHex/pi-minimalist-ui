@@ -98,6 +98,18 @@ export type RunSummary = {
 };
 
 /**
+ * One kind of work folded into a `counts` activity summary, e.g.
+ * `think ×1`, `read ×2`, or `text ×1`, with status markers when relevant.
+ */
+export type ActivityCount = {
+  label: string;
+  kind: "thinking" | "tool" | "prose";
+  count: number;
+  failed: boolean;
+  pending: boolean;
+};
+
+/**
  * Paints rows for one theme and one settings object.
  *
  * Created per render pass, so `/theme` and every setting toggle are picked up
@@ -178,6 +190,31 @@ export class Painter {
       .map((group) => `${this.theme.fg(group.token, group.glyph)} ${this.counts(group.counts, group.token)}`);
 
     return { gutter: this.gutter(label), text: groups.join(this.theme.fg(details, " · ")) };
+  }
+
+  /**
+   * A plain one-line count of a folded turn's work, in first-seen order:
+   * `think ×1 · read ×2 · text ×1`. No hit ranges, no live timing, no clickable
+   * segments — status glyphs (`✗` failed, `•` running) appear only when needed.
+   */
+  countSummary(items: ActivityCount[]): Row {
+    const { label, details, error, thinking } = this.config.tokens();
+    const glyphs = this.config.glyphs();
+    const text = items
+      .map((item) => {
+        const token = item.failed
+          ? error
+          : item.kind === "thinking"
+            ? thinking
+            : item.kind === "prose"
+              ? details
+              : label;
+        const status = `${item.failed ? glyphs.failed : ""}${item.pending ? glyphs.running : ""}`;
+        const name = status ? `${this.theme.fg(token, status)} ${this.theme.fg(token, item.label)}` : this.theme.fg(token, item.label);
+        return `${name} ${this.theme.fg(details, `${glyphs.count}${item.count}`)}`;
+      })
+      .join(this.theme.fg(details, " · "));
+    return { gutter: this.gutter(label), text };
   }
 
   /**

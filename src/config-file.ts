@@ -122,7 +122,7 @@ function coerce(raw: unknown, into: Settings): Settings {
     const value = raw[key];
     if (typeof value === "number" && value >= 0) out[key] = Math.min(value, MAX_LINGER_SECONDS);
   }
-  if (raw.activitySummary === "elapsed" || raw.activitySummary === "tools") {
+  if (raw.activitySummary === "elapsed" || raw.activitySummary === "tools" || raw.activitySummary === "counts") {
     out.activitySummary = raw.activitySummary;
   }
   if (Array.isArray(raw.excludeTools)) {

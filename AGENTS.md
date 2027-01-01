@@ -31,7 +31,7 @@ at load time.
 | Fold adjacent finished rows into one summary | on | `groupToolRuns` |
 | Fold activity before the latest assistant prose into one summary | off | `foldIntermediateActivity` |
 | Fold only turns before the latest one | off | `foldEarlierTurnsOnly` |
-| Folded activity replacement | elapsed time | `activitySummary` |
+| Folded activity replacement: elapsed time, tool counts, or plain work counts | elapsed time | `activitySummary` |
 | Left gutter bar | on | `gutter` |
 | Elapsed timer on running tools | on | `timer` |
 
@@ -114,6 +114,10 @@ editable while their parent is on. There is no reset row: presets are the reset 
   when none of the look keys exist.
 
 → `config.test.ts` "presets", `config-ui.test.ts` "presets in the config screen".
+
+`activitySummary` accepts `"elapsed"`, `"tools"`, or `"counts"` (a plain one-line
+count such as `think ×1 · read ×2`, no clickable segments and no thinking
+stopwatch). `"counts"` is opt-in and does not change the fresh-install preset.
 
 **Writing rules.** The editor writes only the changed key: a basic key, or
 `excludeTools` from the picker. Hand-written `glyphs`/`tokens` survive every write. It REFUSES to write a
@@ -305,6 +309,18 @@ lines for a folded-away row, spacer included", "keeps exactly one blank separato
 before a tool-hosted activity summary", "removes interstitial spacers left by
 fully hidden mixed assistant messages", "folds earlier prose into one summary
 with a single leading blank when a final answer streams in".
+
+### Plain counts summary (`activitySummary: "counts"`)
+
+Shares `foldEarlierProse` with the `elapsed` / `tools` modes (tail-hosted, one
+summary line before the latest prose). `countActivity()` counts the folded
+entries in first-seen order (`think` for thinking, `text` for intermediate
+prose, tool summary names otherwise) and `Painter.countSummary()` paints e.g.
+`think ×1 · read ×2 · text ×1` with `✗` failed and `•` running glyphs when
+meaningful. Deliberately plain: no hit ranges, no per-segment expansion, no
+thinking-duration timer (live or cached), and no `setRequestRender` plumbing.
+The whole-fold `click(id, onHeader)` machinery from §4 still applies.
+→ `activity-counts.test.ts`.
 
 ### A click on a summary opens the run; it must not reach Pi's toggle
 

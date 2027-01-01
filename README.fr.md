@@ -62,6 +62,22 @@ Un préréglage n'écrase jamais vos réglages. Tant que `off`, `lite`, `full` o
 
 **Mise à jour :** si vos réglages contiennent déjà un bloc `minimalist`, vous restez sur `custom` et gardez vos valeurs. Une seule règle est nouvelle : un réglage placé sous un réglage désactivé est ignoré, par exemple **Show only the final reply** quand **Merge consecutive rows into one** est désactivé. Seul un utilisateur sans aucun réglage `minimalist` démarre sur `full`, ce qui rend les lignes de réflexion compactes. Pour choisir un autre aspect, changez **Preset**.
 
+### Compte rendu en une ligne (`counts`)
+
+Avec **Show only the final reply** activé (`foldIntermediateActivity`, ou le préréglage `max`), définir `activitySummary` sur `"counts"` remplace `Worked for …` par une simple ligne de comptage :
+
+```text
+ ▌ think ×1 · read ×2 · text ×1
+```
+
+Activation :
+
+```json
+"minimalist": { "preset": "max", "activitySummary": "counts" }
+```
+
+La valeur par défaut reste `elapsed time` : `counts` est optionnel. Pas de segments cliquables ni de chronomètre de réflexion : `✗` marque un échec et `•` un travail en cours. Un clic sur la ligne ouvre toute la partie repliée, comme dans les autres modes de résumé. La réponse finale n'est jamais repliée.
+
 ### Commandes courantes
 
 | Commande | Action |

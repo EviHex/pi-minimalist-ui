@@ -38,7 +38,7 @@ pi install npm:pi-minimalist
 
 - **Appearance**(外观):符号集(Unicode 或 ASCII)、每行左侧的彩色竖条,以及工具调用的运行时间。
 - **One-line rows**(单行显示):**Shrink output blocks to one line** 把工具调用和思考内容都显示为单行。在它下面可以选择哪些工具保留自己的卡片(**Excluded tools**:输入关键字搜索,在工具上按 Enter 即可切换)、运行中的工具调用怎样显示(与其他行合并、单独占一行,或像 Ctrl+O 一样展开),以及(在 **Shrink thinking output** 下面)思考内容在生成时是否展开。两者结束后都可以再保持这个样子几秒(默认 3 秒)。
-- **Merging rows**(合并行):**Merge consecutive rows into one** 把连续的行合并成一条摘要,例如 `read ×2, edit ×1`。在它下面,**Show only the final reply**(只显示最终回复)让最新的回复保持在视线中心,之前的内容折叠成耗时或工具计数。**Apply only to earlier turns**(只用于之前的轮次)让当前这一轮完全可见,直到你发出下一个 prompt。
+- **Merging rows**(合并行):**Merge consecutive rows into one** 把连续的行合并成一条摘要,例如 `read ×2, edit ×1`。在它下面,**Show only the final reply**(只显示最终回复)让最新的回复保持在视线中心,之前的内容折叠成耗时、工具计数或一行简单的工作计数(见下文)。**Apply only to earlier turns**(只用于之前的轮次)让当前这一轮完全可见,直到你发出下一个 prompt。
 
 关闭一个设置时,它下面的选择会被保留,再次打开时恢复。
 
@@ -61,6 +61,22 @@ pi install npm:pi-minimalist
 预设不会覆盖你的设置。选中 `off`、`lite`、`full` 或 `max` 时,只有那五行会变灰并显示预设的值,在它们上面按 Enter 没有任何作用。其他选项(外观设置、Expand ongoing tool call 等)仍然归你所有,只要它上面的设置是打开的,就可以继续编辑(预设关闭某一行时,它下面的设置也会隐藏)。你自己的值会被保留,选回 `custom` 时会恢复。第一次选择 `custom` 时,会从 `lite` 开始。
 
 **升级说明:** 如果你的设置里已经有 `minimalist` 配置块,你会继续停留在 `custom`,你的值都会保留。只有一条新规则:如果上面的设置是关闭的,它下面的设置会被忽略,例如 **Merge consecutive rows into one** 关闭时的 **Show only the final reply**。只有完全没有 `minimalist` 设置的用户才会从 `full` 开始,这会让思考行变得紧凑。想换一种外观,修改 **Preset** 即可。
+
+### 一行工作计数(counts)
+
+开启 **Show only the final reply**(`foldIntermediateActivity`,或直接使用 `max` 预设)后,把 `activitySummary` 设为 `"counts"`,可用一行简单的工作计数替代 `Worked for …`:
+
+```text
+ ▌ think ×1 · read ×2 · text ×1
+```
+
+开启方式:
+
+```json
+"minimalist": { "preset": "max", "activitySummary": "counts" }
+```
+
+默认仍是 `elapsed time`,`counts` 需要手动开启。没有可点击的分段,也没有思考计时:`✗` 表示失败,`•` 表示仍在进行。点击摘要会像其他摘要模式一样展开整段折叠内容;最终回复永远不会被折叠。
 
 ### 日常操作
 

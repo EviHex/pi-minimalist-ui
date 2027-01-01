@@ -79,7 +79,7 @@ export const DEFAULT_TOKENS: Tokens = {
 // ---------------------------------------------------------------------------
 
 /** Settings `/minimalist` can edit: visible effect, no vocabulary needed. */
-export type ActivitySummary = "elapsed" | "tools";
+export type ActivitySummary = "elapsed" | "tools" | "counts";
 
 /**
  * How a RUNNING tool call shows. The values keep the old boolean key:

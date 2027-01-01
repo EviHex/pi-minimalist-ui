@@ -12,7 +12,7 @@
  */
 
 import type { Config } from "./config.ts";
-import type { Count, Painter, Row, RunSummary } from "./row.ts";
+import type { ActivityCount, Count, Painter, Row, RunSummary } from "./row.ts";
 
 export type Outcome = "success" | "failure" | "pending";
 
@@ -45,6 +45,7 @@ type ViewCache = {
   activity: Map<string, ActivityState>;
   grouped: Map<string, RowView>;
   actions: Map<number, RunSummary>;
+  counts: Map<number, ActivityCount[]>;
 };
 
 export class RunGrouping {
@@ -306,8 +307,14 @@ export class RunGrouping {
 
   /** The `activitySummary` mode decides what a folded activity run shows. */
   private activitySummary(entry: Entry, painter: Painter, now = Date.now()): Row {
-    const actions = this.views().actions.get(entry.cycle);
-    if (this.config.get("activitySummary") === "tools" && actions) return painter.summary(actions);
+    const views = this.views();
+    const mode = this.config.get("activitySummary");
+    if (mode === "counts") {
+      const counts = views.counts.get(entry.cycle);
+      if (counts && counts.length > 0) return painter.countSummary(counts);
+    }
+    const actions = views.actions.get(entry.cycle);
+    if (mode === "tools" && actions) return painter.summary(actions);
     const cycle = this.cycles.get(entry.cycle);
     const elapsed = Math.max(0, (cycle?.settledAt ?? now) - (cycle?.startedAt ?? now));
     return painter.labeled({ label: "Worked", details: `for ${formatDuration(elapsed)}` });
@@ -321,12 +328,14 @@ export class RunGrouping {
       this.config.get("foldIntermediateActivity"),
       this.config.get("keepActiveToolsExpanded"),
       this.config.get("foldEarlierTurnsOnly"),
+      this.config.get("activitySummary"),
     ].join(":");
     if (this.cache?.key === key) return this.cache;
 
     const activity = new Map<string, ActivityState>();
     const grouped = new Map<string, RowView>();
     const actions = new Map<number, RunSummary>();
+    const counts = new Map<number, ActivityCount[]>();
 
     if (this.enabled) {
       for (let first = 0; first < this.entries.length;) {
@@ -375,10 +384,12 @@ export class RunGrouping {
         if (tail) activity.set(tail.id, "summary");
         const actionEntries = beforeLatest.filter(isAction);
         if (actionEntries.length > 0) actions.set(cycleId, summarize(actionEntries));
+        const foldedCounts = countActivity(collapsible);
+        if (foldedCounts.length > 0) counts.set(cycleId, foldedCounts);
       }
     }
 
-    return (this.cache = { key, activity, grouped, actions });
+    return (this.cache = { key, activity, grouped, actions, counts });
   }
 
   private invalidateViews(): void {
@@ -441,6 +452,27 @@ export class RunGrouping {
 
 /** A tool or thinking row: what a "Worked for" fold and its tool counts are made of. */
 const isAction = (entry: Entry) => entry.kind === "tool" || entry.kind === "thinking";
+
+/** Count folded entries by kind of work, in first-seen order, with status markers. */
+export function countActivity(entries: Entry[]): ActivityCount[] {
+  const order: string[] = [];
+  const byLabel = new Map<string, ActivityCount>();
+  for (const entry of entries) {
+    if (entry.kind === "other") continue;
+    const label = entry.kind === "thinking" ? "think" : entry.kind === "prose" ? "text" : entry.name;
+    let item = byLabel.get(label);
+    if (!item) {
+      item = { label, kind: entry.kind, count: 0, failed: false, pending: false };
+      byLabel.set(label, item);
+      order.push(label);
+    }
+    item.count++;
+    if (entry.outcome === "failure") item.failed = true;
+    // Prose entries stay `pending` by construction; only tools/thinking run.
+    if (entry.kind !== "prose" && entry.outcome === "pending") item.pending = true;
+  }
+  return order.map((label) => byLabel.get(label)!);
+}
 
 /** Group a run's entries by outcome, each in first-seen order. */
 export function summarize(run: Entry[]): RunSummary {
