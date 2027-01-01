@@ -17,7 +17,6 @@
 // Type-only: erased at runtime, but makes a mistyped token ("succes") a compile
 // error instead of a theme.fg() throw that core turns into a verbose card.
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
 import { OPEN_MARKER, type Config } from "./config.ts";
 
 /**
@@ -46,22 +45,7 @@ export type Row = {
   wrap?: { head: string; body: string };
   /** Header line drawn above an opened run's first row (then one blank line); clicking it folds the run back. */
   header?: Row;
-  /**
-   * Rows drawn directly below `text` by the same host (a segmented summary whose
-   * host entry's own segment is expanded draws that entry's normal row here).
-   */
-  follow?: Row[];
-  /** Assistant hosts only: also draw the wrapped inner component below the summary. */
-  withInner?: boolean;
-  /**
-   * Clickable regions of `text`, in visible columns relative to the content
-   * (after the gutter). A segmented activity summary uses one per segment.
-   */
-  hits?: Hit[];
 };
-
-/** A clickable region on a row: `[start, end)` in content columns (gutter excluded). */
-export type Hit = { key: string; start: number; end: number };
 
 /**
  * Visible columns a gutter occupies: one space, the glyph, one space.
@@ -114,37 +98,16 @@ export type RunSummary = {
 };
 
 /**
- * One clickable segment of a turn's one-line activity summary, e.g.
- * `think 20s`, `read ×2`, `bash ×2`, `text ×1`.
- *
- * Timing is kept as raw milliseconds + the start timestamp of any still-running
- * thinking run; `Painter.segmentSummary(segments, now)` computes the displayed
- * elapsed time AT PAINT TIME, so a live streaming thought keeps counting even
- * though the fold views are cached.
+ * One kind of work folded into a `counts` activity summary, e.g.
+ * `think ×1`, `read ×2`, or `text ×1`, with status markers when relevant.
  */
-export type Segment = {
-  /** Stable id inside the cycle: "think", "prose", or `tool:${name}`. */
-  key: string;
-  kind: "thinking" | "tool" | "prose";
+export type ActivityCount = {
   label: string;
+  kind: "thinking" | "tool" | "prose";
   count: number;
   failed: boolean;
   pending: boolean;
-  /** Completed thinking time (sum of finished runs), when any is known. */
-  durationMs?: number;
-  /** Start timestamp of a still-running thinking run, so paint time can add it. */
-  activeSince?: number;
-  expanded: boolean;
 };
-
-/** Compact elapsed time: 3s, 2m 7s, 1h 4m. */
-export function formatDuration(milliseconds: number): string {
-  const totalSeconds = Math.floor(milliseconds / 1000);
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const minutes = Math.floor(totalSeconds / 60);
-  if (minutes < 60) return `${minutes}m ${totalSeconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
 
 /**
  * Paints rows for one theme and one settings object.
@@ -230,68 +193,28 @@ export class Painter {
   }
 
   /**
-   * The one-line activity summary of a turn with individually clickable segments:
-   *
-   *     think 20s · read ×2 · bash ×2
-   *
-   * Each segment carries a hit range in content columns, so a click on `read ×2`
-   * toggles only the read rows. Status glyphs appear only when they mean
-   * something: `•` running, `✗` failed, `▾` expanded; a done, collapsed segment
-   * is just `name ×N`.
+   * A plain one-line count of a folded turn's work, in first-seen order:
+   * `think ×1 · read ×2 · text ×1`. No hit ranges, no live timing, no clickable
+   * segments — status glyphs (`✗` failed, `•` running) appear only when needed.
    */
-  segmentSummary(segments: Segment[], now = Date.now()): Row {
-    const tokens = this.config.tokens();
+  countSummary(items: ActivityCount[]): Row {
+    const { label, details, error, thinking } = this.config.tokens();
     const glyphs = this.config.glyphs();
-    const pieces: string[] = [];
-    const hits: Hit[] = [];
-    let column = 0;
-    const push = (colored: string, plain: string) => {
-      pieces.push(colored);
-      column += visibleWidth(plain);
-    };
-
-    segments.forEach((segment, index) => {
-      if (index > 0) push(this.theme.fg(tokens.details, " · "), " · ");
-      const token: ThemeColor = segment.failed
-        ? tokens.error
-        : segment.kind === "thinking"
-          ? tokens.thinking
-          : segment.kind === "prose"
-            ? tokens.details
-            : tokens.label;
-      const start = column;
-
-      const meta: string[] = [];
-      let duration: string | undefined;
-      if (segment.kind === "thinking") {
-        if (segment.durationMs !== undefined || segment.activeSince !== undefined) {
-          const ms =
-            (segment.durationMs ?? 0) +
-            (segment.activeSince !== undefined ? Math.max(0, now - segment.activeSince) : 0);
-          duration = ms < 1000 ? "<1s" : formatDuration(ms);
-        }
-      }
-      if (segment.kind === "thinking") {
-        if (segment.count > 1) meta.push(`${glyphs.count}${segment.count}`);
-        if (duration) meta.push(duration);
-      } else {
-        meta.push(`${glyphs.count}${segment.count}`);
-      }
-
-      // Status glyphs win over the expanded marker so a failed/running segment
-      // keeps that information while open (open rows below make expansion obvious).
-      const statusGlyphs = `${segment.failed ? glyphs.failed : ""}${segment.pending ? glyphs.running : ""}`;
-      const glyph = statusGlyphs || (segment.expanded ? OPEN_MARKER[this.config.get("glyphStyle")] : "");
-      if (glyph) push(`${this.theme.fg(token, glyph)} `, `${glyph} `);
-      push(this.theme.fg(token, segment.label), segment.label);
-      if (meta.length > 0) {
-        const text = meta.join(" ");
-        push(` ${this.theme.fg(tokens.details, text)}`, ` ${text}`);
-      }
-      hits.push({ key: segment.key, start, end: column });
-    });
-
-    return { gutter: this.gutter(tokens.label), text: pieces.join(""), hits };
+    const text = items
+      .map((item) => {
+        const token = item.failed
+          ? error
+          : item.kind === "thinking"
+            ? thinking
+            : item.kind === "prose"
+              ? details
+              : label;
+        const status = `${item.failed ? glyphs.failed : ""}${item.pending ? glyphs.running : ""}`;
+        const name = status ? `${this.theme.fg(token, status)} ${this.theme.fg(token, item.label)}` : this.theme.fg(token, item.label);
+        return `${name} ${this.theme.fg(details, `${glyphs.count}${item.count}`)}`;
+      })
+      .join(this.theme.fg(details, " · "));
+    return { gutter: this.gutter(label), text };
   }
 
   /**

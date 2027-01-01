@@ -31,7 +31,7 @@ at load time.
 | Fold adjacent finished rows into one summary | on | `groupToolRuns` |
 | Fold activity before the latest assistant prose into one summary | off | `foldIntermediateActivity` |
 | Fold only turns before the latest one | off | `foldEarlierTurnsOnly` |
-| Folded activity replacement: elapsed time, tool counts, or clickable segments (`think 20s · read ×2`) | elapsed time | `activitySummary` |
+| Folded activity replacement: elapsed time, tool counts, or plain work counts | elapsed time | `activitySummary` |
 | Left gutter bar | on | `gutter` |
 | Elapsed timer on running tools | on | `timer` |
 
@@ -115,7 +115,9 @@ editable while their parent is on. There is no reset row: presets are the reset 
 
 → `config.test.ts` "presets", `config-ui.test.ts` "presets in the config screen".
 
-`activitySummary` accepts `"elapsed"`, `"tools"`, or `"segments"` (one clickable line per turn, see §4). `segments` is opt-in and does not change the fresh-install preset.
+`activitySummary` accepts `"elapsed"`, `"tools"`, or `"counts"` (a plain one-line
+count such as `think ×1 · read ×2`, no clickable segments and no thinking
+stopwatch). `"counts"` is opt-in and does not change the fresh-install preset.
 
 **Writing rules.** The editor writes only the changed key: a basic key, or
 `excludeTools` from the picker. Hand-written `glyphs`/`tokens` survive every write. It REFUSES to write a
@@ -308,25 +310,25 @@ before a tool-hosted activity summary", "removes interstitial spacers left by
 fully hidden mixed assistant messages", "folds earlier prose into one summary
 with a single leading blank when a final answer streams in".
 
-### Segmented summary (`activitySummary: "segments"`)
+### Plain counts summary (`activitySummary: "counts"`)
 
-One clickable line per folded turn, hosted by the **FIRST entry of the folded region** (the entries before the cycle's latest prose, or the whole cycle while no prose exists) — never by a tail: `think 20s · read ×2 · text ×1 · bash ×2`. A cycle with no tool/thinking row never folds; intermediate assistant prose joins the summary as a `text ×N` segment so it stays reachable. Region members are `managed` (excluded from `groupToolRuns` folds), and the region stops at the last barrier (`kind: "other"`) / user message so a summary never jumps over visible content.
-
-- **Segments**: `think` (all thinking runs), `prose` (`text ×N`), and `tool:<summaryName>` per tool, in first-seen order. `Segment` carries raw timing (`durationMs` for finished runs + `activeSince` for a still-running one); `Painter.segmentSummary(segments, now)` adds live time and formats AT PAINT TIME. Never cache a formatted duration: views are cached, and a streaming thought would freeze at `<1s`. Timing exists only for live observations (`startedAt` on the first pending observation, `endedAt` on the first done observation); replay arrives done and contributes no time. Prose entries are `pending` by construction, so only tools/thinking mark a segment as running. Mixed failure+running prints both glyphs (`✗•`); status glyphs win over the `▾` expanded marker.
-- **Clicks**: `Row.hits` records one content-column range per segment (gutter excluded). `CompactLine` / `FoldableProse` map `event.x - gutterWidth` to a hit key and call `grouping.click(id, hit, onHeader)`; a miss on a segmented summary is swallowed so Pi's own toggle never expands the host. Clicking a segment calls `toggleSegment(cycle, key)`.
-- **Host stability**: the host is ALWAYS `region[0]`, even when that row was expanded directly (Ctrl+O), opened, or kept active. `hostContentVisible(entry)` = `expanded || opened.has(id) || ownSegmentExpanded(entry) || keptActive(entry)`; for the host it adds `Row.follow` (tool / compact-thinking hosts) or `Row.withInner` (FoldableProse hosts), drawing its own row BELOW the summary. Every other region member uses the same predicate: visible members render in their original place below the summary, everything else is hidden. `ownSegmentExpanded()` is guarded by `activitySummary === "segments"` so stale `expandedSegments` cannot leak into old modes.
-- **Repaint**: `RunGrouping.click()` calls the `requestRender` hook installed by `installBridges()` (the hidden widget captures the TUI handle in `index.ts`). Without it a click on replayed history toggles state but nothing repaints, because a handled click stops Pi's own handler. `isGroupingLike()` checks `observe`, `rowFor`, `setRequestRender`, `toggleSegment` and `isSegmentExpanded`, so an instance adopted from an older load cannot miss the new methods.
-- **Spacers**: `wrapSpacer` replaces every `Spacer` in an assistant message, hiding the leading spacer only when the whole message is hidden and any spacer whose NEXT sibling renders zero lines (a folded prose block, a hidden compact thinking preview). Only components tagged with `RENDERS_NOTHING` (our `CompactLine` / `FoldableProse`, exposing a cheap `resolve(width) === null` probe) are asked; native Markdown/Text is assumed non-empty and never double-rendered. → `core-patch.test.ts` "folds a turn into one summary line with a single blank before the final answer", "expands ONLY the clicked segment and folds it back on a second click", "swallows a click on the summary line outside a segment"; `segments.test.ts`.
+Shares `foldEarlierProse` with the `elapsed` / `tools` modes (tail-hosted, one
+summary line before the latest prose). `countActivity()` counts the folded
+entries in first-seen order (`think` for thinking, `text` for intermediate
+prose, tool summary names otherwise) and `Painter.countSummary()` paints e.g.
+`think ×1 · read ×2 · text ×1` with `✗` failed and `•` running glyphs when
+meaningful. Deliberately plain: no hit ranges, no per-segment expansion, no
+thinking-duration timer (live or cached), and no `setRequestRender` plumbing.
+The whole-fold `click(id, onHeader)` machinery from §4 still applies.
+→ `activity-counts.test.ts`.
 
 ### A click on a summary opens the run; it must not reach Pi's toggle
 
-This covers the `elapsed` / `tools` summary modes (a `segments` summary uses
-`hit` keys instead; see the previous section). A summary is drawn by ONE member
-(the tail); the others draw zero lines, so every click lands in the tail's
-`MouseRegion`. `CompactLine.handleMouse` and `FoldableProse` call
-`RunGrouping.click(id, hit, onHeader)` first (with `hit = undefined` here): a
-handled click opens every member for the session. `RunGrouping.opened` maps
-every member id to ONE shared run, which stops BOTH folds on purpose.
+A summary is drawn by ONE member (the tail); the others draw zero lines, so every
+click lands in the tail's `MouseRegion`. `CompactLine.handleMouse` and
+`FoldableProse` call `RunGrouping.click(id, onHeader)` first: a handled click
+opens every member for the session. `RunGrouping.opened` maps every member id to
+ONE shared run, which stops BOTH folds on purpose.
 
 An opened run keeps a HEADER, `▾ Expanded · click to fold` (`v Expanded - click
 to fold` in ASCII; `Painter.header()`, muted, no gutter bar), then exactly ONE

@@ -224,7 +224,7 @@ export function createToolRenderer(deps: RendererDeps): ToolRenderer {
       grouping.observe(id, summaryName(name, args), status.outcome, expanded, true, "tool", lingering);
       component.setRow(
         (width) => grouping.rowFor(id, new Painter(theme, config), () => paint(width)),
-        (hit, onHeader) => grouping.click(id, hit, onHeader),
+        (onHeader) => grouping.click(id, onHeader),
       );
       return component;
     },

@@ -174,7 +174,7 @@ describe("config screen contents", () => {
     const rendered = items({ ...DEFAULTS, foldIntermediateActivity: true, activitySummary: "tools" });
     const byId = new Map(rendered.map((item) => [item.id, item]));
     assert.equal(byId.get("activitySummary")?.currentValue, "tools used");
-    assert.deepEqual(byId.get("activitySummary")?.values, ["elapsed time", "tools used", "one-line segments"]);
+    assert.deepEqual(byId.get("activitySummary")?.values, ["elapsed time", "tools used", "work counts"]);
 
     const off = ids({ ...DEFAULTS, compactRows: false });
     for (const id of ["compactToolRows", "keepActiveToolsExpanded", "thinkingAsToolCall", "keepActiveThinkingExpanded"]) {

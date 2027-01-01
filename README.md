@@ -36,7 +36,7 @@ Run **`/minimalist`** to change settings live. The settings come in three titled
 
 - **Appearance**: the symbol set (Unicode or ASCII), the coloured bar left of each row, and the running time on tool calls.
 - **One-line rows**: **Shrink output blocks to one line** draws tool calls and thinking as one-line rows. Under it, choose which tools keep their own card (**Excluded tools**: type to search, press Enter on a tool to flip it), how a running tool call shows (merged with others, on its own row, or expanded like Ctrl+O), and, under **Shrink thinking output**, whether thinking is expanded while it is generated. Both can keep that view for a few seconds after they end (3s by default).
-- **Merging rows**: **Merge consecutive rows into one** folds them into one summary, such as `read ×2, edit ×1`. Under it, **Show only the final reply** keeps the latest reply in focus and folds everything before it into elapsed work time, tool counts, or clickable segments (see below). **Apply only to earlier turns** keeps the current turn fully visible until your next prompt.
+- **Merging rows**: **Merge consecutive rows into one** folds them into one summary, such as `read ×2, edit ×1`. Under it, **Show only the final reply** keeps the latest reply in focus and folds everything before it into elapsed work time, tool counts, or a plain one-line count of each kind of work (see below). **Apply only to earlier turns** keeps the current turn fully visible until your next prompt.
 
 When you turn a setting off, the choices under it are kept and come back when you turn it on again.
 
@@ -51,7 +51,7 @@ The **Preset** row at the top of `/minimalist` sets five options at once: **Shri
 | `off` | Pi's native tool cards. |
 | `lite` | One-line tool rows, each call on its own line. |
 | `full` | `lite` plus combined consecutive calls and compact thinking rows. |
-| `max` | `full` plus only the final reply (`Worked for …`, or a segmented summary with `activitySummary: "segments"`). |
+| `max` | `full` plus only the final reply (`Worked for …`). |
 | `custom` | Your own values for those five options. |
 
 <img src="docs/presets.png" width="600" alt="The preset picker">
@@ -60,28 +60,21 @@ A preset never overwrites your settings. While `off`, `lite`, `full` or `max` is
 
 **Upgrading:** if your settings already contain a `minimalist` block, you stay on `custom` and keep your values. One rule is new: a setting under one that is off is ignored, for example **Show only the final reply** while **Merge consecutive rows into one** is off. Only a user with no `minimalist` settings at all starts on `full`, which makes thinking rows compact. To pick another look, change **Preset**.
 
-### Segmented turn summary
+### One-line work counts
 
-With **Show only the final reply** turned on (`foldIntermediateActivity`, or simply the `max` preset), setting `activitySummary` to `"segments"` collapses a whole turn into ONE line with a clickable segment per kind of work:
+With **Show only the final reply** on (`foldIntermediateActivity`, or the `max` preset), set `activitySummary` to `"counts"` to replace the folded work with one plain count line instead of `Worked for …`:
 
 ```text
- ▌ think 20s · read ×2 · text ×1 · bash ×2
+ ▌ think ×1 · read ×2 · text ×1
 ```
 
 Opt in with:
 
 ```json
-"minimalist": { "preset": "max", "activitySummary": "segments" }
+"minimalist": { "preset": "max", "activitySummary": "counts" }
 ```
 
-The default stays `elapsed time`; `segments` is opt-in. Without **Show only the final reply** there is nothing to fold a turn into, and a visible row (an excluded tool card, a user message) splits the turn so the summary never jumps over it.
-
-- **Click a segment** (`read ×2`) to expand ONLY those rows below the summary, in transcript order, still above the final reply. Click it again to fold them back. Clicking an expanded row still shows that row's full output.
-- Tool calls group by tool name (`read ×2`), thinking runs into `think`, and intermediate assistant notes into `text ×N`, which is expandable the same way.
-- `think` shows the elapsed thinking time of the turn (summed over thinking runs), counting live while a thought streams. Replayed history has no timing: it shows `think`, or `think ×N` for several runs.
-- Status glyphs appear only when they mean something: `•` running, `✗` failed (both when a group has failed and running calls), `▾` expanded. Collapsed tool/text segments are `name ×N`; a collapsed `think` shows its duration or bare `think`.
-- Rows you expand directly (Ctrl+O), or that stay open via **Expand ongoing tool call**, are drawn below the summary in their normal position; the summary itself stays first.
-- The final reply is never folded.
+The default stays `elapsed time`; `counts` is opt-in. There are no clickable segments and no thinking stopwatch: `✗` marks failed work and `•` marks work still running. Clicking the line opens the whole folded run, as in the other summary modes. The final reply is never folded.
 
 ### Everyday controls
 
@@ -102,6 +95,6 @@ To disable the extension completely, run `pi config`, disable pi-minimalist, and
 
 ## Compatibility
 
-Tested with Pi **1.9.1**. Pi updates can affect rendering compatibility; [report a problem](https://github.com/EviHex/pi-minimalist/issues) with your Pi version, terminal, and a screenshot.
+Tested with Pi **1.12.0**. Pi updates can affect rendering compatibility; [report a problem](https://github.com/EviHex/pi-minimalist/issues) with your Pi version, terminal, and a screenshot.
 
 [MIT licensed](LICENSE).

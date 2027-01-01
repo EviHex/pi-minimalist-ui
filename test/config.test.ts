@@ -105,8 +105,8 @@ describe("loadSettings", () => {
     writeFileSync(settingsPath, JSON.stringify({ minimalist: { activitySummary: "tools" } }));
     assert.equal(loadSettings(env).activitySummary, "tools");
 
-    writeFileSync(settingsPath, JSON.stringify({ minimalist: { activitySummary: "segments" } }));
-    assert.equal(loadSettings(env).activitySummary, "segments");
+    writeFileSync(settingsPath, JSON.stringify({ minimalist: { activitySummary: "counts" } }));
+    assert.equal(loadSettings(env).activitySummary, "counts");
 
     writeFileSync(settingsPath, JSON.stringify({ minimalist: { activitySummary: "verbose" } }));
     assert.equal(loadSettings(env).activitySummary, "elapsed");

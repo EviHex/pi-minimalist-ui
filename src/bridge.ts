@@ -58,8 +58,8 @@ export type Bridge = {
   proseView: (id: string, theme: ThemeLike) => Row | null | undefined;
   /** Header of an opened run, drawn by a prose/native-thinking host. */
   proseHeader: (id: string, theme: ThemeLike) => Row | undefined;
-  /** A click on a summary (with its hit segment, if any) or header; true when handled. */
-  click: (id: string, hit?: string, onHeader?: boolean) => boolean;
+  /** A click on a summary or header; true when handled. */
+  click: (id: string, onHeader: boolean) => boolean;
   /** Omit core's separator before an activity summary. */
   activitySummaryRow: (id: string) => boolean;
   /** Normalize assistant host spacing. */
@@ -101,14 +101,8 @@ function isConfigLike(value: unknown): value is Config {
 }
 
 function isGroupingLike(value: unknown): value is RunGrouping {
-  const grouping = value as RunGrouping | undefined;
-  return typeof grouping?.observe === "function"
-    && typeof grouping?.rowFor === "function"
-    // Newer APIs the bridge installs on every load; an instance adopted from an
-    // older load without them must not be reused (installBridges calls these).
-    && typeof grouping?.setRequestRender === "function"
-    && typeof grouping?.toggleSegment === "function"
-    && typeof grouping?.isSegmentExpanded === "function";
+  return typeof (value as RunGrouping | undefined)?.observe === "function"
+    && typeof (value as RunGrouping | undefined)?.rowFor === "function";
 }
 
 /** Adopt the previous load's state, or start fresh. */
@@ -141,8 +135,6 @@ export function installBridges({ config, grouping, timers = realTimers, requestR
   const globals = globalThis as Globals;
   const painter = (theme: ThemeLike) => new Painter(theme, config);
 
-  grouping.setRequestRender(requestRender);
-
   const bridge: Bridge = {
     toolRenderer: createToolRenderer({ config, grouping, timers }),
     thinkingPreview: createThinkingPreview({ config, grouping, timers }),
@@ -169,7 +161,7 @@ export function installBridges({ config, grouping, timers = realTimers, requestR
     observeBarrier: (id) => grouping.observeBarrier(id),
     proseView: (id, theme) => grouping.proseView(id, painter(theme)),
     proseHeader: (id, theme) => grouping.headerFor(id, painter(theme)),
-    click: (id, hit, onHeader) => grouping.click(id, hit, onHeader),
+    click: (id, onHeader) => grouping.click(id, onHeader),
     activitySummaryRow: (id) => grouping.isActivitySummary(id),
     activityMessageView: (owner) => grouping.activityMessageView(owner),
     messageSpacer: (owner) => grouping.showsMessageSpacer(owner),

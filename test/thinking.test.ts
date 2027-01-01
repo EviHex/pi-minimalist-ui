@@ -47,7 +47,7 @@ describe("thinking preview", () => {
     state.grouping.observe("r1", "read", "success", false);
     state.grouping.observeThinking(owner, 0, true, false);
     const line = createThinkingPreview({ ...state, timers: fakeTimers() })("why", widthTheme, false, owner, 0);
-    const click = { type: "click", button: "left", x: 3, y: 0, width: 80, height: 1 } as Parameters<typeof line.handleMouse>[0];
+    const click = { type: "click", button: "left" } as Parameters<typeof line.handleMouse>[0];
 
     assert.equal(plain(line.render(80)[0]), " ▌ ✓ read ×1, think ×1");
     assert.deepEqual(line.handleMouse(click), { handled: true });

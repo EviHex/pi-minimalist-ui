@@ -38,7 +38,7 @@ pi install npm:pi-minimalist
 
 - **Appearance**(外观):符号集(Unicode 或 ASCII)、每行左侧的彩色竖条,以及工具调用的运行时间。
 - **One-line rows**(单行显示):**Shrink output blocks to one line** 把工具调用和思考内容都显示为单行。在它下面可以选择哪些工具保留自己的卡片(**Excluded tools**:输入关键字搜索,在工具上按 Enter 即可切换)、运行中的工具调用怎样显示(与其他行合并、单独占一行,或像 Ctrl+O 一样展开),以及(在 **Shrink thinking output** 下面)思考内容在生成时是否展开。两者结束后都可以再保持这个样子几秒(默认 3 秒)。
-- **Merging rows**(合并行):**Merge consecutive rows into one** 把连续的行合并成一条摘要,例如 `read ×2, edit ×1`。在它下面,**Show only the final reply**(只显示最终回复)让最新的回复保持在视线中心,之前的内容折叠成耗时、工具计数或可点击的分段摘要(见下文)。**Apply only to earlier turns**(只用于之前的轮次)让当前这一轮完全可见,直到你发出下一个 prompt。
+- **Merging rows**(合并行):**Merge consecutive rows into one** 把连续的行合并成一条摘要,例如 `read ×2, edit ×1`。在它下面,**Show only the final reply**(只显示最终回复)让最新的回复保持在视线中心,之前的内容折叠成耗时、工具计数或一行简单的工作计数(见下文)。**Apply only to earlier turns**(只用于之前的轮次)让当前这一轮完全可见,直到你发出下一个 prompt。
 
 关闭一个设置时,它下面的选择会被保留,再次打开时恢复。
 
@@ -53,7 +53,7 @@ pi install npm:pi-minimalist
 | `off` | Pi 原生的工具卡片。 |
 | `lite` | 单行工具行,每次调用各占一行。 |
 | `full` | `lite` 加上合并连续调用和紧凑思考行。 |
-| `max` | `full` 加上只显示最终回复(`Worked for …`,配合 `activitySummary: "segments"` 时为分段摘要)。 |
+| `max` | `full` 加上只显示最终回复(`Worked for …`)。 |
 | `custom` | 这五个选项使用你自己的值。 |
 
 <img src="docs/presets.png" width="600" alt="预设选择界面">
@@ -62,28 +62,21 @@ pi install npm:pi-minimalist
 
 **升级说明:** 如果你的设置里已经有 `minimalist` 配置块,你会继续停留在 `custom`,你的值都会保留。只有一条新规则:如果上面的设置是关闭的,它下面的设置会被忽略,例如 **Merge consecutive rows into one** 关闭时的 **Show only the final reply**。只有完全没有 `minimalist` 设置的用户才会从 `full` 开始,这会让思考行变得紧凑。想换一种外观,修改 **Preset** 即可。
 
-### 分段摘要(segments)
+### 一行工作计数(counts)
 
-开启 **Show only the final reply**(`foldIntermediateActivity`,或直接使用 `max` 预设)后,把 `activitySummary` 设为 `"segments"`,会把一整轮折叠成一行,按工作类型分段,每段都可点击:
+开启 **Show only the final reply**(`foldIntermediateActivity`,或直接使用 `max` 预设)后,把 `activitySummary` 设为 `"counts"`,可用一行简单的工作计数替代 `Worked for …`:
 
 ```text
- ▌ think 20s · read ×2 · text ×1 · bash ×2
+ ▌ think ×1 · read ×2 · text ×1
 ```
 
 开启方式:
 
 ```json
-"minimalist": { "preset": "max", "activitySummary": "segments" }
+"minimalist": { "preset": "max", "activitySummary": "counts" }
 ```
 
-默认仍是 `elapsed time`,`segments` 需要手动开启。如果没有开启 **Show only the final reply**,就没有可折叠的内容;被排除的工具卡片或用户消息等可见行会切断本轮,摘要不会跳过它们。
-
-- **点击某个分段**(如 `read ×2`)只展开该分段的行,按原始顺序显示在摘要下方、最终回复上方;再点一次收起。展开后的行仍可继续点击查看该行完整输出。
-- 工具按工具名分组(`read ×2`),思考合并为 `think`,中间回复说明合并为 `text ×N`,同样可点击展开。
-- `think` 显示本轮思考耗时(多个 thinking run 求和),思考流式输出时会实时累加。重放的历史会话没有计时,只显示 `think`;多个 thinking run 时显示 `think ×N`。
-- 只有需要表达状态时才出现符号:`•` 运行中、`✗` 失败(同一分组里既有失败又有运行时两个符号都会显示)、`▾` 已展开。折叠的工具/文本分段是 `name ×N`;折叠的 `think` 显示耗时或裸 `think`。
-- 用户直接展开的行(Ctrl+O)或通过 **Expand ongoing tool call** 保持展开的运行中工具,会按原位置显示在摘要下方;摘要本身固定在行首。
-- 最终回复永远不会被折叠。
+默认仍是 `elapsed time`,`counts` 需要手动开启。没有可点击的分段,也没有思考计时:`✗` 表示失败,`•` 表示仍在进行。点击摘要会像其他摘要模式一样展开整段折叠内容;最终回复永远不会被折叠。
 
 ### 日常操作
 
@@ -104,6 +97,6 @@ pi install npm:pi-minimalist
 
 ## 兼容性
 
-已在 Pi **1.9.1** 上测试。Pi 的更新可能影响渲染兼容性;请[反馈问题](https://github.com/EviHex/pi-minimalist/issues),并附上你的 Pi 版本、终端和一张截图。
+已在 Pi **1.12.0** 上测试。Pi 的更新可能影响渲染兼容性;请[反馈问题](https://github.com/EviHex/pi-minimalist/issues),并附上你的 Pi 版本、终端和一张截图。
 
 [MIT 许可证](LICENSE)。

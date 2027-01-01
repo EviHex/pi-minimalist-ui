@@ -105,7 +105,7 @@ export const FIELDS: Field[] = [
   {
     key: "activitySummary",
     label: "Summary of the hidden part",
-    description: "Replace the hidden part with clickable segments (think 20s · read ×2), tool counts, or the elapsed time.",
+    description: "Replace the hidden part with a one-line count of each kind of work, the tools used, or the elapsed time.",
   },
 ];
 
@@ -379,7 +379,7 @@ const CHOICE_TEXT: Partial<Record<BasicKey, [BasicValue, string][]>> = {
   keepActiveToolsExpanded: [[false, "no, merge with others"], [true, "no, keep on its own row"], ["expanded", "yes, like Ctrl+O"]],
   toolLingerSeconds: LINGER_CHOICES,
   thinkingLingerSeconds: LINGER_CHOICES,
-  activitySummary: [["elapsed", "elapsed time"], ["tools", "tools used"], ["segments", "one-line segments"]],
+  activitySummary: [["elapsed", "elapsed time"], ["tools", "tools used"], ["counts", "work counts"]],
 };
 const ON_OFF: [BasicValue, string][] = [[true, "on"], [false, "off"]];
 const choices = (key: BasicKey) => CHOICE_TEXT[key] ?? ON_OFF;

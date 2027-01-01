@@ -123,17 +123,17 @@ describe("CompactLine header", () => {
   const click = (y: number) => mouseEvent({ y });
 
   it("draws the header above the row and routes only a y=0 click to close", () => {
-    const calls: Array<[string | undefined, boolean]> = [];
+    const calls: boolean[] = [];
     const line = new CompactLine(fakeTimers());
     line.setRow(
       () => ({ ...widthPainter.labeled({ glyph: "✓", label: "read", details: "a.ts" }), header: widthPainter.header() }),
-      (hit, onHeader) => (calls.push([hit, onHeader]), onHeader),
+      (onHeader) => (calls.push(onHeader), onHeader),
     );
     assert.deepEqual(line.render(80), ["   ▾ Expanded · click to fold", "", " ▌ ✓ read a.ts"]);
     assert.equal(line.handleMouse(click(0))?.handled, true);
     assert.equal(line.handleMouse(click(1)), undefined, "the blank line falls through to Pi");
     assert.equal(line.handleMouse(click(2)), undefined, "a member row falls through to Pi");
-    assert.deepEqual(calls, [[undefined, true], [undefined, false]], "the blank separator is not ours to click");
+    assert.deepEqual(calls, [true, false, false]);
   });
 
   it("works without a gutter and with an expanded (wrapped) row below", () => {
@@ -163,7 +163,7 @@ describe("CompactLine header", () => {
 
   it("does not treat y=0 as the header when the last render drew none", () => {
     const line = new CompactLine(fakeTimers());
-    line.setRow(() => widthPainter.labeled({ label: "read" }), (_hit, onHeader) => onHeader);
+    line.setRow(() => widthPainter.labeled({ label: "read" }), (onHeader) => onHeader);
     line.render(80);
     assert.equal(line.handleMouse(click(0)), undefined);
   });
@@ -280,7 +280,7 @@ describe("FoldableProse", () => {
         return event.y === 0 ? { handled: true } : undefined;
       },
     };
-    const prose = new FoldableProse(inner, () => undefined, () => bare.header(), (_hit, onHeader) => (foldCalls.push(onHeader), onHeader));
+    const prose = new FoldableProse(inner, () => undefined, () => bare.header(), (onHeader) => (foldCalls.push(onHeader), onHeader));
     assert.deepEqual(prose.render(80), ["▾ Expanded · click to fold", "", "line 0", "line 1"]);
 
     // Header left-click folds; non-left / non-click on header and blank separator are ignored.
@@ -326,7 +326,7 @@ describe("FoldableProse", () => {
       inner,
       () => (state === "native" ? undefined : state === "hidden" ? null : widthPainter.labeled({ label: "summary" })),
       () => undefined,
-      (_hit, onHeader) => (foldCalls.push(onHeader), true),
+      (onHeader) => (foldCalls.push(onHeader), true),
     );
 
     // Before first render (hidden): neither folds nor forwards.
